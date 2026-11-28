@@ -1613,40 +1613,6 @@ std::pair<MessagePtrMut, HighlightAlert> DggMessageBuilder::makeXPostMessage(
     return {builder.release(), alert};
 }
 
-MessagePtrMut DggMessageBuilder::makePinMessage(DggChannel *channel,
-                                                const DggPin &pin, bool backlog,
-                                                const DggAssets &assets)
-{
-    DggMessageBuilder builder(systemMessage, channel, pin.time());
-    builder->channelName = channel->getName();
-    if (backlog)
-    {
-        builder.markBacklog();
-    }
-
-    // The flairs the event carries, else what the viewer list knows
-    const DggUser user = pin.user.features.isEmpty()
-                             ? userNamed(channel, pin.user.nick)
-                             : pin.user;
-    if (!user.nick.isEmpty())
-    {
-        builder->loginName = user.nick.toLower();
-        builder->displayName = user.nick;
-    }
-
-    const EventHeader header{.hasContent = false};
-    QStringList shown;
-    shown << appendEventName(builder, user, assets, header);
-    shown << appendEventWords(builder, QStringLiteral("pinned a message:"),
-                              header);
-    const QString text = appendEventMessageText(builder, pin.text, user, assets,
-                                                channel, backlog);
-
-    builder->messageText = text;
-    builder->searchText = shown.join(QChar(u' ')) + QChar(u' ') + text;
-    return builder.release();
-}
-
 MessagePtrMut DggMessageBuilder::makePinBannerMessage(DggChannel *channel,
                                                       const DggPin &pin,
                                                       const DggAssets &assets)

@@ -158,12 +158,6 @@ public:
         DggChannel *channel, const DggVestaboard &board, bool backlog,
         const DggAssets &assets);
 
-    /// The line for a `PIN`: "Nick pinned a message: <text>" in system
-    /// text, the name in its flair colour (a click opens the user card) and
-    /// the text with emotes, links and names like a chat line.
-    static MessagePtrMut makePinMessage(DggChannel *channel, const DggPin &pin,
-                                        bool backlog, const DggAssets &assets);
-
     /// The text of the pinned-message banner: the text of the pin with
     /// emotes, emoji, links and names, without a timestamp (the banner shows
     /// the time in its footer). Not a chat line: it is only shown by the

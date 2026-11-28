@@ -1238,22 +1238,9 @@ void DggChatServer::onPin(const FrameContext &ctx)
         // The same pin again
         return;
     }
+    // A pin only fills the banner under the header: it gets no line in chat
+    // (removing one still does, see above)
     chan.setPinnedMessage(pin);
-
-    // A line in the chat for a pin that was just made. The one the server
-    // sends after connecting (pinned an hour ago) only fills the banner.
-    constexpr qint64 FRESH_PIN_MS = 5 * 60 * 1000;
-    const auto age = ctx.nowMs - pin.timestampMs;
-    const auto key = u"PIN|%1"_s.arg(
-        pin.uuid.isEmpty() ? pin.text + QString::number(pin.timestampMs)
-                           : pin.uuid);
-    if (!frame.backlog && age < FRESH_PIN_MS && chan.markSeen(key))
-    {
-        this->endCombo(chan);
-        chan.addMessage(DggMessageBuilder::makePinMessage(
-                            &chan, pin, frame.backlog, *this->assets_),
-                        MessageContext::Original);
-    }
 }
 
 void DggChatServer::onPoll(const FrameContext &ctx)
