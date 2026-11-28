@@ -9,6 +9,8 @@
 #include <QColor>
 #include <QPainter>
 
+#include <optional>
+
 namespace pajlada::Signals {
 class SignalHolder;
 }  // namespace pajlada::Signals
@@ -94,6 +96,11 @@ struct MessageLayoutContext {
 
     Channel *selectedChannel = nullptr;
     const Message &message;
+
+    /// If set, every emote image (not emoji) is this many pixels high (before
+    /// scaling), whatever its size and the emote scale setting are. The
+    /// destiny.gg pinned message uses it to keep the banner from growing.
+    std::optional<float> fixedEmoteHeight;
 };
 
 }  // namespace chatterino

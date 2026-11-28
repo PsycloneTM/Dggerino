@@ -24,7 +24,6 @@
 #include <QPalette>
 #include <QScopeGuard>
 #include <QScrollArea>
-#include <QScrollBar>
 #include <QShowEvent>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -36,6 +35,11 @@ namespace chatterino {
 namespace {
 
 constexpr auto MUTED_STYLE = "color: #adadb8;";
+
+/// How high the emotes in the pinned message are, in pixels (before scaling).
+/// Native chat draws them 23 to 38 px high; one height for all keeps the banner
+/// from growing with the emote scale setting. Emoji keep their own size.
+constexpr float PIN_EMOTE_HEIGHT = 28.0F;
 
 /// The uuid of the pin the user closed last, so it stays closed after a
 /// restart.
@@ -78,11 +82,15 @@ DggPinnedBanner::DggPinnedBanner(QWidget *parent)
     // Message body: drawn like a chat line, so it has the emotes
     this->messageView_->setBackground(MessageView::Background::Header);
 
-    // The view has the size of its wrapped text, the area scrolls it
+    this->messageView_->setFixedEmoteHeight(PIN_EMOTE_HEIGHT);
+
+    // The view has the size of its wrapped text and the area grows to fit it,
+    // so there is nothing to scroll
     this->messageScrollArea_->setWidgetResizable(false);
     this->messageScrollArea_->setHorizontalScrollBarPolicy(
         Qt::ScrollBarAlwaysOff);
-    this->messageScrollArea_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    this->messageScrollArea_->setVerticalScrollBarPolicy(
+        Qt::ScrollBarAlwaysOff);
     this->messageScrollArea_->setFrameShape(QFrame::NoFrame);
     this->messageScrollArea_->setFocusPolicy(Qt::NoFocus);
     this->messageScrollArea_->setStyleSheet(
@@ -256,11 +264,8 @@ void DggPinnedBanner::toggleUserPinned()
 void DggPinnedBanner::updateMessageHeight()
 {
     // setWidth() below makes the view report a new height (heightChanged),
-    // which calls this function again. Without this guard a message taller
-    // than the cap never settles: at the full width it is taller than the
-    // cap, so it is wrapped to the narrower width, which reports a height
-    // change, which wraps it to the full width again, ... until the stack is
-    // gone. The heights are read right after each setWidth() here anyway.
+    // which calls this function again. The height is read right after
+    // setWidth() here anyway, so the nested call is skipped.
     if (this->updatingHeight_)
     {
         return;
@@ -270,27 +275,13 @@ void DggPinnedBanner::updateMessageHeight()
         this->updatingHeight_ = false;
     });
 
-    // Wrap the message to the width of the area. If it is taller than the cap
-    // a scrollbar takes some of that width, so it is wrapped again to what is
-    // left.
-    int width = std::max(1, this->messageScrollArea_->width());
+    // Wrap the message to the width of the area and grow to its height
+    const int width = std::max(1, this->messageScrollArea_->width());
     this->lastAreaWidth_ = width;
     this->messageView_->setWidth(width);
 
-    int contentHeight = this->messageView_->height();
-    if (contentHeight > this->messageMaxHeight_)
-    {
-        width =
-            std::max(1, width - this->messageScrollArea_->verticalScrollBar()
-                                    ->sizeHint()
-                                    .width());
-        this->messageView_->setWidth(width);
-        contentHeight = this->messageView_->height();
-    }
-
-    // Size to content, but never taller than the cap.
     this->messageScrollArea_->setFixedHeight(
-        qBound(1, contentHeight, this->messageMaxHeight_));
+        std::max(1, this->messageView_->height()));
 }
 
 void DggPinnedBanner::updateFooter()
@@ -393,7 +384,6 @@ void DggPinnedBanner::scaleChangedEvent(float newScale)
     this->footerLabel_->setFont(footerFont);
 
     // The message view scales itself (the chat's fonts and emote sizes)
-    this->messageMaxHeight_ = int(110 * newScale);
     this->updateMessageHeight();
 }
 

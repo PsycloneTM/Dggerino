@@ -155,6 +155,23 @@ void MessageView::setBackground(Background background)
     this->update();
 }
 
+void MessageView::setFixedEmoteHeight(std::optional<float> height)
+{
+    if (this->fixedEmoteHeight_ == height)
+    {
+        return;
+    }
+    this->fixedEmoteHeight_ = height;
+    if (this->messageLayout_)
+    {
+        this->messageLayout_->flags.set(MessageLayoutFlag::RequiresLayout);
+    }
+    if (this->wrapped_)
+    {
+        this->layoutMessage();
+    }
+}
+
 void MessageView::setChannel(const ChannelPtr &channel)
 {
     this->channel_ = channel;
@@ -345,6 +362,7 @@ void MessageView::layoutMessage()
                 this->scale() * static_cast<float>(this->devicePixelRatio()),
             .selectedChannel = nullptr,
             .message = *this->message_,
+            .fixedEmoteHeight = this->fixedEmoteHeight_,
         },
         false);
 

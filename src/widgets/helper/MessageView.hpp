@@ -13,6 +13,7 @@
 #include <QWidget>
 
 #include <memory>
+#include <optional>
 
 namespace chatterino {
 
@@ -63,6 +64,11 @@ public:
     void setWidth(int width);
 
     void setBackground(Background background);
+
+    /// Makes every emote image (not emoji) of the wrapped message this many
+    /// pixels high, whatever the emote scale setting is. Pass nullopt for the
+    /// normal sizes.
+    void setFixedEmoteHeight(std::optional<float> height);
 
     /// The channel the message belongs to. The wrapped message hides its
     /// timestamp while the channel is live if the user turned that on.
@@ -117,6 +123,7 @@ private:
     Link pressedLink_;
 
     int width_{};
+    std::optional<float> fixedEmoteHeight_;
 };
 
 }  // namespace chatterino

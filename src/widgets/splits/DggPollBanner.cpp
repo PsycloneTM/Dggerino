@@ -49,6 +49,38 @@ constexpr auto END_VISIBLE = 7s;
 /// How long a bar takes to slide to its new width.
 constexpr int BAR_SLIDE_MS = 220;
 
+/// Everything that depends on the size chosen with "Destiny.gg poll size".
+/// Large is the bigger banner, Small keeps everything compact.
+struct PollMetrics {
+    /// Scale of the text of the question and the options
+    float textFactor;
+    /// Gap between two rows, before scaling
+    int gap;
+    /// Padding above and below the text of a row, before scaling
+    int rowPadding;
+    /// Padding left and right of the text of a row, before scaling
+    int textPadding;
+    /// Font sizes in points, before scaling
+    float headerPoints;
+    float optionPoints;
+    /// Size of the close button in pixels, before scaling
+    int closeSize;
+};
+
+PollMetrics metricsFor(DggPollSize size)
+{
+    switch (size)
+    {
+        case DggPollSize::Small:
+            return {0.8F, 1, 4, 4, 8.0F, 8.5F, 22};
+        case DggPollSize::Medium:
+            return {0.9F, 2, 6, 5, 8.75F, 9.25F, 25};
+        case DggPollSize::Large:
+        default:
+            return {1.0F, 2, 8, 6, 9.5F, 10.0F, 28};
+    }
+}
+
 /// All the votes: what the shares are a share of.
 qint64 allVotes(const DggPoll &poll)
 {
@@ -62,7 +94,7 @@ qint64 allVotes(const DggPoll &poll)
 
 /// The options of a poll, one row each: a bar as wide as the share of the
 /// votes, the number and text of the option on the left and the share on the
-/// right. The text of an option is a MessageView (emotes, emoji, links) that
+/// right. The text of an option is a MessageView (plain text and links) that
 /// sits on top of the row; it wraps if it doesn't fit on a line and its row
 /// grows. The views let mouse clicks through, so a click on a row is a click on
 /// the bar. The option the user voted for has an outline; after the poll the
@@ -97,7 +129,7 @@ public:
     std::function<MessagePtr(const QString &)> makeMessage;
 
     void setPoll(const DggPoll &poll, const QColor &text, const QColor &accent,
-                 float scale)
+                 float scale, DggPollSize size)
     {
         // Where the bars are right now (halfway through a slide, say)
         const auto before = this->shownFractions();
@@ -109,6 +141,7 @@ public:
         this->text_ = text;
         this->accent_ = accent;
         this->scale_ = scale;
+        this->metrics_ = metricsFor(size);
         this->syncViews();
         // an option can be clicked to vote for it while the user still may
         this->setCursor(poll.ended || !poll.canVote ? Qt::ArrowCursor
@@ -193,7 +226,8 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setFont(this->font());
 
-        const int gap = std::max(1, static_cast<int>(2 * this->scale_));
+        const int gap = std::max(
+            1, static_cast<int>(this->metrics_.gap * this->scale_));
         const int pad = this->textPadding();
         const auto shown = this->shownFractions();
 
@@ -307,12 +341,12 @@ private:
 
     int rowPadding() const
     {
-        return static_cast<int>(8 * this->scale_);
+        return static_cast<int>(this->metrics_.rowPadding * this->scale_);
     }
 
     int textPadding() const
     {
-        return static_cast<int>(6 * this->scale_);
+        return static_cast<int>(this->metrics_.textPadding * this->scale_);
     }
 
     /// "40% (20 votes)", or "?" while a hidden poll runs
@@ -375,6 +409,10 @@ private:
                 // A null string: never equal to `text`
                 this->shownTexts_.push_back(QString());
             }
+
+            // The text follows the size of the poll
+            this->views_[i]->setOverrideScale(this->scale_ *
+                                              this->metrics_.textFactor);
 
             if (this->shownTexts_[i] != text)
             {
@@ -461,6 +499,8 @@ private:
     QColor text_{Qt::white};
     QColor accent_{Qt::blue};
     float scale_ = 1.0F;
+    /// Sizes of the rows and text for "Destiny.gg poll size"
+    PollMetrics metrics_ = metricsFor(DggPollSize::Large);
     std::vector<Row> rows_;
     int contentHeight_ = 0;
 
@@ -540,11 +580,13 @@ DggPollBanner::DggPollBanner(QWidget *parent)
                          this->openLink(link);
                      });
 
-    // The options
+    // The options. The area is always as tall as all of them (see
+    // fitOptions()), so there is never a scrollbar.
     this->optionsScrollArea_->setWidgetResizable(true);
     this->optionsScrollArea_->setHorizontalScrollBarPolicy(
         Qt::ScrollBarAlwaysOff);
-    this->optionsScrollArea_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    this->optionsScrollArea_->setVerticalScrollBarPolicy(
+        Qt::ScrollBarAlwaysOff);
     this->optionsScrollArea_->setFrameShape(QFrame::NoFrame);
     this->optionsScrollArea_->setFocusPolicy(Qt::NoFocus);
     this->optionsScrollArea_->setStyleSheet(
@@ -616,6 +658,13 @@ DggPollBanner::DggPollBanner(QWidget *parent)
         this->endTimer_->stop();
         this->hide();
     });
+
+    // The banner follows the poll size setting at once
+    getSettings()->dggPollSize.connect(
+        [this](const QString &, auto) {
+            this->scaleChangedEvent(this->scale());
+        },
+        this->signalHolder_, false);
 
     this->scaleChangedEvent(this->scale());
     this->hide();
@@ -756,6 +805,11 @@ void DggPollBanner::updateTexts()
 
     this->infoLabel_->setText(pollTitle(*this->poll_));
 
+    // The question follows the size of the poll
+    this->questionView_->setOverrideScale(
+        this->scale() *
+        metricsFor(getSettings()->dggPollSize.getEnum()).textFactor);
+
     // Only built again when the question changed: votes come in far more
     // often than that
     const auto channel = this->channel_.lock();
@@ -781,7 +835,8 @@ void DggPollBanner::updateOptions()
 
     auto *options = static_cast<PollOptionsView *>(this->optionsView_);
     options->setPoll(*this->poll_, this->theme->splits.header.text,
-                     this->theme->accent, this->scale());
+                     this->theme->accent, this->scale(),
+                     getSettings()->dggPollSize.getEnum());
     this->fitOptions();
 }
 
@@ -829,10 +884,9 @@ void DggPollBanner::fitOptions()
     const auto *options =
         static_cast<const PollOptionsView *>(this->optionsView_);
 
-    // As tall as the options are, wrapped lines included, up to the height of
-    // `maxOptionRows_` one-line rows; more than that scrolls.
-    this->optionsScrollArea_->setFixedHeight(std::min(
-        options->contentHeight(), this->maxOptionRows_ * options->rowHeight()));
+    // As tall as all the options are, wrapped lines included: nothing is cut
+    // off and nothing scrolls.
+    this->optionsScrollArea_->setFixedHeight(options->contentHeight());
 }
 
 double DggPollBanner::remainingFraction() const
@@ -900,14 +954,19 @@ void DggPollBanner::paintEvent(QPaintEvent *event)
 
 void DggPollBanner::scaleChangedEvent(float newScale)
 {
+    const auto metrics = metricsFor(getSettings()->dggPollSize.getEnum());
+
     QFont headerFont = this->infoLabel_->font();
-    headerFont.setPointSizeF(9.5F * newScale);
+    headerFont.setPointSizeF(metrics.headerPoints * newScale);
     this->infoLabel_->setFont(headerFont);
     this->statusLabel_->setFont(headerFont);
 
     QFont optionFont = this->optionsView_->font();
-    optionFont.setPointSizeF(10.0F * newScale);
+    optionFont.setPointSizeF(metrics.optionPoints * newScale);
     this->optionsView_->setFont(optionFont);
+
+    this->closeButton_->setScaleIndependentSize(metrics.closeSize,
+                                                metrics.closeSize);
 
     if (this->poll_)
     {

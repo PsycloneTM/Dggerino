@@ -20,7 +20,8 @@ struct Link;
 /// The banner under the split header that shows the poll that is running in
 /// destiny.gg chat: who started it, the question, a bar for each option with
 /// its share of the votes (an option longer than a line wraps instead of
-/// being cut off), the number of votes and a countdown. When the poll
+/// being cut off, and all options are always shown, without a scrollbar), the
+/// number of votes and a countdown. When the poll
 /// ends the winner is highlighted and the banner goes away after a few
 /// seconds, like the poll frame of the site. The close button hides it for
 /// the rest of the poll.
@@ -28,9 +29,12 @@ struct Link;
 /// Clicking an option votes for it (like chat-gui), while the poll runs and the
 /// user is logged in and hasn't voted yet.
 ///
-/// The question and the options are drawn like chat lines (MessageView), so
-/// they show emotes, emoji, links and names. The option views let mouse clicks
-/// through to the bars below them.
+/// The question and the options are drawn with MessageView as plain text with
+/// links and names (no emotes or emoji images). The option views let mouse
+/// clicks through to the bars below them.
+///
+/// "Destiny.gg poll size" (Settings::dggPollSize: Small, Medium or Large)
+/// sets the size of the text and rows. Large is the default.
 class DggPollBanner final : public BaseWidget
 {
     Q_OBJECT
@@ -68,9 +72,9 @@ private:
     /// A link or name in the question was clicked.
     void openLink(const Link &link);
 
-    /// Sizes the scroll area to the options: as tall as they are (an option
-    /// that is wider than a line wraps and takes more), up to
-    /// `maxOptionRows_` rows.
+    /// Sizes the scroll area to the options: as tall as all of them are (an
+    /// option that is wider than a line wraps and takes more), so it never
+    /// needs a scrollbar.
     void fitOptions();
 
     /// Updates the vote count, countdown and timer bar.
@@ -129,9 +133,6 @@ private:
     /// stays hidden however often the banner is refreshed (zooming
     /// refreshes it) until another poll, or the same one running again.
     bool endHidden_ = false;
-
-    /// Cap for the list of options, in one-line rows (it scrolls past that).
-    int maxOptionRows_ = 8;
 };
 
 }  // namespace chatterino

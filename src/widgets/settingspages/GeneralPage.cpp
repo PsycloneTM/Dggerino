@@ -498,6 +498,12 @@ void GeneralPage::initLayout(GeneralPageView &layout)
             "yours is successfully sent in the matching channel.")
         ->addTo(layout);
 
+    SettingWidget::dropdown("Destiny.gg poll size", s.dggPollSize)
+        ->setTooltip("The size of the poll banner of destiny.gg chat "
+                     "(text and rows). Large is the default.")
+        ->addKeywords({"dgg", "poll", "compact", "small", "medium", "large"})
+        ->addTo(layout);
+
     layout.addTitle("Messages");
 
     SettingWidget::checkbox("Separate with lines", s.separateMessages)

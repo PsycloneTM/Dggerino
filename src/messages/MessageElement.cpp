@@ -349,7 +349,11 @@ void EmoteElement::addToContainer(MessageLayoutContainer &container,
         return;
     }
 
-    if (ctx.flags.has(MessageElementFlag::EmoteImage))
+    // An emoji also gets its image when the view asks for emoji images only
+    // (the destiny.gg poll: emoji as images, emotes as their names)
+    const bool isEmoji = this->getFlags().has(MessageElementFlag::EmojiImage);
+    if (ctx.flags.has(MessageElementFlag::EmoteImage) ||
+        (isEmoji && ctx.flags.has(MessageElementFlag::EmojiImage)))
     {
         auto image =
             this->emote_->images.getImageOrLoaded(container.getImageScale());
@@ -361,6 +365,12 @@ void EmoteElement::addToContainer(MessageLayoutContainer &container,
         else
         {
             auto emoteScale = getSettings()->emoteScale.getValue();
+            if (ctx.fixedEmoteHeight && !isEmoji &&
+                image->size().height() > 0)
+            {
+                emoteScale = static_cast<float>(*ctx.fixedEmoteHeight) /
+                             static_cast<float>(image->size().height());
+            }
 
             auto size = image->size() * container.getScale() * emoteScale;
 
@@ -457,6 +467,15 @@ void LayeredEmoteElement::addToContainer(MessageLayoutContainer &container,
             }
 
             auto emoteScale = getSettings()->emoteScale.getValue();
+            if (ctx.fixedEmoteHeight)
+            {
+                const auto boxHeight = getBoundingBoxSize(images).height();
+                if (boxHeight > 0)
+                {
+                    emoteScale = static_cast<float>(*ctx.fixedEmoteHeight) /
+                                 static_cast<float>(boxHeight);
+                }
+            }
             float overallScale = emoteScale * container.getScale();
 
             auto largestSize = getBoundingBoxSize(images) * overallScale;

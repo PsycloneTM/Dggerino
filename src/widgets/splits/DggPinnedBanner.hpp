@@ -64,8 +64,7 @@ private:
     /// (like on the site) until another message is pinned.
     void dismiss();
 
-    /// Sizes the message area to its wrapped text, up to a cap. A scrollbar
-    /// appears past the cap.
+    /// Sizes the message area to its wrapped text: no cap, no scrollbar.
     void updateMessageHeight();
     void updateMessageHeightIfNeeded();
 
@@ -92,8 +91,7 @@ private:
     /// - `true`: the user opened it again
     std::optional<bool> userToggled_ = std::nullopt;
 
-    /// Scaled cap for the message area.
-    int messageMaxHeight_ = 110;
+    /// The width the message was last wrapped to.
     int lastAreaWidth_ = -1;
 
     /// updateMessageHeight() is running: the height changes its own

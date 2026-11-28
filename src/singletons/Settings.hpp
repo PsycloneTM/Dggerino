@@ -119,6 +119,12 @@ enum class KickConnectionPreference : uint8_t {
     Any = Pusher | Centrifugo,
 };
 
+enum class DggPollSize : std::uint8_t {
+    Small,
+    Medium,
+    Large,
+};
+
 constexpr std::optional<std::string_view> qmagicenumDisplayName(
     EmoteTooltipScale value) noexcept
 {
@@ -815,6 +821,10 @@ public:
 #endif
 
     BoolSetting xDggerinoNoHttp2{"/x-dggerino/no-http2", false};
+
+    /// Size of the poll banner (text and rows) for destiny.gg polls
+    EnumStringSetting<DggPollSize> dggPollSize = {"/x-dggerino/poll-size",
+                                                  DggPollSize::Large};
 
 private:
     ChatterinoSetting<std::vector<HighlightBlacklistUser>>
