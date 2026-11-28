@@ -226,8 +226,8 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setFont(this->font());
 
-        const int gap = std::max(
-            1, static_cast<int>(this->metrics_.gap * this->scale_));
+        const int gap =
+            std::max(1, static_cast<int>(this->metrics_.gap * this->scale_));
         const int pad = this->textPadding();
         const auto shown = this->shownFractions();
 

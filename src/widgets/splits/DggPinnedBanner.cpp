@@ -39,7 +39,7 @@ constexpr auto MUTED_STYLE = "color: #adadb8;";
 /// How high the emotes in the pinned message are, in pixels (before scaling).
 /// Native chat draws them 23 to 38 px high; one height for all keeps the banner
 /// from growing with the emote scale setting. Emoji keep their own size.
-constexpr float PIN_EMOTE_HEIGHT = 28.0F;
+constexpr float PIN_EMOTE_HEIGHT = 32.0F;
 
 /// The uuid of the pin the user closed last, so it stays closed after a
 /// restart.

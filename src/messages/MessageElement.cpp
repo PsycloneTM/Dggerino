@@ -365,8 +365,7 @@ void EmoteElement::addToContainer(MessageLayoutContainer &container,
         else
         {
             auto emoteScale = getSettings()->emoteScale.getValue();
-            if (ctx.fixedEmoteHeight && !isEmoji &&
-                image->size().height() > 0)
+            if (ctx.fixedEmoteHeight && !isEmoji && image->size().height() > 0)
             {
                 emoteScale = static_cast<float>(*ctx.fixedEmoteHeight) /
                              static_cast<float>(image->size().height());
