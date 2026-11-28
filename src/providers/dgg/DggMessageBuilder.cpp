@@ -502,12 +502,15 @@ QString appendEventWords(DggMessageBuilder &builder, const QString &words,
 }
 
 /// The message that came with an event: emotes, emoji, links and names like
-/// in a chat line. Returns the text that was shown.
+/// in a chat line. Returns the text that was shown. With `greentext` the text
+/// (and the emotes in it) is drawn like a greentext chat line.
 QString appendEventMessageText(DggMessageBuilder &builder, const QString &text,
                                const DggUser &user, const DggAssets &assets,
-                               const DggChannel *channel, bool backlog)
+                               const DggChannel *channel, bool backlog,
+                               bool greentext = false)
 {
     auto emoteContext = assets.emoteContextFor(user, false, backlog);
+    emoteContext.greentext = greentext;
     const QStringList words =
         text.simplified().split(QChar(u' '), Qt::SkipEmptyParts);
     const auto elements = collectElements(words, user, assets, channel);
@@ -525,7 +528,8 @@ QString appendEventMessageText(DggMessageBuilder &builder, const QString &text,
 
         emoteContext.elementIndex =
             elements.indexOfWord[static_cast<size_t>(i)];
-        appendWord(builder, word, user, emoteContext, false, assets, channel);
+        appendWord(builder, word, user, emoteContext, greentext, assets,
+                   channel);
     }
     return shown;
 }
@@ -562,8 +566,13 @@ QString appendEventBody(DggMessageBuilder &builder, const DggEvent &event,
         nick->setLink(Link(Link::UserInfo, event.user.nick));
     }
 
+    // The same rule as for a chat line: only subscribers and moderators get
+    // greentext
+    const bool greentext =
+        event.text.startsWith(u'>') &&
+        (event.user.isSubscriber() || event.user.isPrivileged());
     return appendEventMessageText(builder, event.text, event.user, assets,
-                                  channel, backlog);
+                                  channel, backlog, greentext);
 }
 
 /// A name that may be in the viewer list: its flair is used if it is.
