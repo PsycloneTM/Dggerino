@@ -23,8 +23,8 @@ struct Link;
 /// being cut off, and all options are always shown, without a scrollbar), the
 /// number of votes and a countdown. When the poll
 /// ends the winner is highlighted and the banner goes away after a few
-/// seconds, like the poll frame of the site. The close button hides it for
-/// the rest of the poll.
+/// seconds, like the poll frame of the site. The arrow button folds the options
+/// away (the question and the countdown stay) and opens them again.
 ///
 /// Clicking an option votes for it (like chat-gui), while the poll runs and the
 /// user is logged in and hasn't voted yet.
@@ -77,6 +77,9 @@ private:
     /// needs a scrollbar.
     void fitOptions();
 
+    /// Shows or hides the options as `collapsed_` says, and sets the button.
+    void applyCollapsed();
+
     /// Updates the vote count, countdown and timer bar.
     void tick();
 
@@ -95,7 +98,7 @@ private:
 
     QLabel *infoLabel_ = nullptr;
     QLabel *statusLabel_ = nullptr;
-    LabelButton *closeButton_ = nullptr;
+    LabelButton *collapseButton_ = nullptr;
     MessageView *questionView_ = nullptr;
     QScrollArea *optionsScrollArea_ = nullptr;
     /// Draws the options (defined in the .cpp)
@@ -119,8 +122,9 @@ private:
     /// The question `questionView_` shows
     QString shownQuestion_;
 
-    /// The user closed the banner for this poll.
-    bool closed_ = false;
+    /// The user folded the options of this poll away: only the question and
+    /// the countdown are shown.
+    bool collapsed_ = false;
 
     /// The poll was seen running. A poll that is already over when the banner
     /// first looks (a split opened afterwards) is not shown.

@@ -63,7 +63,7 @@ struct PollMetrics {
     /// Font sizes in points, before scaling
     float headerPoints;
     float optionPoints;
-    /// Size of the close button in pixels, before scaling
+    /// Size of the collapse button in pixels, before scaling
     int closeSize;
 };
 
@@ -543,7 +543,7 @@ DggPollBanner::DggPollBanner(QWidget *parent)
     : BaseWidget(parent)
     , infoLabel_(new QLabel(this))
     , statusLabel_(new QLabel(this))
-    , closeButton_(new LabelButton(QStringLiteral("\u2715"), this))
+    , collapseButton_(new LabelButton(QString(), this))
     , questionView_(new MessageView())
     , optionsScrollArea_(new QScrollArea(this))
     , optionsView_(new PollOptionsView(this))
@@ -559,7 +559,7 @@ DggPollBanner::DggPollBanner(QWidget *parent)
     outerBox->setContentsMargins(8, 6, 8, 9);
     outerBox->setSpacing(3);
 
-    // Header row: "Poll started by <user>"   "12 votes · 0:23"  [x]
+    // Header row: "Poll started by <user>"   "12 votes · 0:23"  [collapse]
     auto *headerRow = new QHBoxLayout();
     headerRow->setSpacing(6);
     this->infoLabel_->setTextFormat(Qt::RichText);
@@ -567,9 +567,8 @@ DggPollBanner::DggPollBanner(QWidget *parent)
     headerRow->addStretch(1);
     this->statusLabel_->setStyleSheet(MUTED_STYLE);
     headerRow->addWidget(this->statusLabel_);
-    this->closeButton_->setScaleIndependentSize(28, 28);
-    this->closeButton_->setToolTip(QStringLiteral("Hide the poll"));
-    headerRow->addWidget(this->closeButton_);
+    this->collapseButton_->setScaleIndependentSize(28, 28);
+    headerRow->addWidget(this->collapseButton_);
     outerBox->addLayout(headerRow);
 
     // The question, drawn like a chat line (emotes, links and names work)
@@ -652,12 +651,13 @@ DggPollBanner::DggPollBanner(QWidget *parent)
         this->hide();
     });
 
-    QObject::connect(this->closeButton_, &Button::leftClicked, this, [this] {
-        this->closed_ = true;
-        this->stopTicking();
-        this->endTimer_->stop();
-        this->hide();
+    // Like the poll of Twitch: the button folds the options away and leaves
+    // the question and the countdown, or shows them again
+    QObject::connect(this->collapseButton_, &Button::leftClicked, this, [this] {
+        this->collapsed_ = !this->collapsed_;
+        this->applyCollapsed();
     });
+    this->applyCollapsed();
 
     // The banner follows the poll size setting at once
     getSettings()->dggPollSize.connect(
@@ -677,7 +677,7 @@ void DggPollBanner::setChannel(const std::shared_ptr<DggChannel> &channel)
 
     this->currentKey_.clear();
     this->shownQuestion_.clear();
-    this->closed_ = false;
+    this->collapsed_ = false;
     this->sawRunning_ = false;
     this->endShown_ = false;
     this->endHidden_ = false;
@@ -751,9 +751,11 @@ void DggPollBanner::refresh()
     const DggPoll &poll = *channel->poll();
     if (poll.key() != this->currentKey_)
     {
-        // Another poll: nothing the user did to the last one applies
+        // Another poll: nothing the user did to the last one applies, so its
+        // options are shown again
         this->currentKey_ = poll.key();
-        this->closed_ = false;
+        this->collapsed_ = false;
+        this->applyCollapsed();
         this->sawRunning_ = false;
         this->endShown_ = false;
         this->endHidden_ = false;
@@ -766,7 +768,7 @@ void DggPollBanner::refresh()
         this->endShown_ = false;
         this->endHidden_ = false;
     }
-    if (this->closed_ || !this->sawRunning_ || this->endHidden_)
+    if (!this->sawRunning_ || this->endHidden_)
     {
         this->stopTicking();
         this->hide();
@@ -879,6 +881,17 @@ void DggPollBanner::openLink(const Link &link)
     }
 }
 
+void DggPollBanner::applyCollapsed()
+{
+    // The arrow shows what a click does: fold the options up, or open them
+    this->collapseButton_->setText(this->collapsed_ ? QStringLiteral("\u25BE")
+                                                    : QStringLiteral("\u25B4"));
+    this->collapseButton_->setToolTip(
+        this->collapsed_ ? QStringLiteral("Show the options")
+                         : QStringLiteral("Collapse the poll"));
+    this->optionsScrollArea_->setVisible(!this->collapsed_);
+}
+
 void DggPollBanner::fitOptions()
 {
     const auto *options =
@@ -965,8 +978,8 @@ void DggPollBanner::scaleChangedEvent(float newScale)
     optionFont.setPointSizeF(metrics.optionPoints * newScale);
     this->optionsView_->setFont(optionFont);
 
-    this->closeButton_->setScaleIndependentSize(metrics.closeSize,
-                                                metrics.closeSize);
+    this->collapseButton_->setScaleIndependentSize(metrics.closeSize,
+                                                   metrics.closeSize);
 
     if (this->poll_)
     {
