@@ -790,3 +790,14 @@ TEST(DggMessage, PlatformNameForMenus)
     EXPECT_EQ(dggPlatformName("rumble"), QString("Rumble"));
     EXPECT_EQ(dggPlatformName(""), QString(""));
 }
+
+TEST(DggMessage, StreamlinkUrlIsTheStreamPageExceptWhereItCantPlayIt)
+{
+    EXPECT_EQ(dggStreamlinkUrl("kick", "destiny"),
+              QUrl("https://kick.com/destiny"));
+    EXPECT_EQ(dggStreamlinkUrl("youtube", "axV3C-IjQuo"),
+              QUrl("https://www.youtube.com/watch?v=axV3C-IjQuo"));
+    // an embed address, not a stream
+    EXPECT_FALSE(dggStreamlinkUrl("rumble", "v1abc").has_value());
+    EXPECT_FALSE(dggStreamlinkUrl("facebook", "x").has_value());
+}

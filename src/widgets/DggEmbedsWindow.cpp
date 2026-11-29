@@ -14,6 +14,7 @@
 #include "singletons/Settings.hpp"
 #include "util/Clipboard.hpp"
 #include "util/IncognitoBrowser.hpp"
+#include "util/StreamLink.hpp"
 #include "widgets/Window.hpp"
 
 #include <QAbstractItemView>
@@ -579,6 +580,7 @@ void DggEmbedsWindow::showContextMenu(QPoint position)
 
     const auto bigscreen = dggBigscreenUrl(platform, id);
     const auto original = dggPlatformUrl(platform, id);
+    const auto streamlink = dggStreamlinkUrl(platform, id);
 
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -590,6 +592,13 @@ void DggEmbedsWindow::showContextMenu(QPoint position)
     {
         menu->addAction("Open &stream page", this, [url = *original] {
             openLink(url);
+        });
+    }
+    if (streamlink)
+    {
+        // the stream itself, not the bigscreen page around it
+        menu->addAction("Open in Strea&mlink", this, [url = *streamlink] {
+            openStreamlinkForChannelOrUrl(url.toString(QUrl::FullyEncoded));
         });
     }
     menu->addSeparator();

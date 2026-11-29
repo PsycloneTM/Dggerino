@@ -439,15 +439,14 @@ void addDggStreamActions(QMenu *menu, const DggStreamInfo &info)
     addDggStreamAction(
         menu, u"Open in Streamlink"_s, info,
         [](const DggLiveStream &stream) {
-            if (auto url = dggPlatformUrl(stream.platform, stream.id))
+            if (auto url = dggStreamlinkUrl(stream.platform, stream.id))
             {
                 openStreamlinkForChannelOrUrl(
                     url->toString(QUrl::FullyEncoded));
             }
         },
         [](const DggLiveStream &stream) {
-            return stream.platform != u"rumble"_s &&
-                   dggPlatformUrl(stream.platform, stream.id).has_value();
+            return dggStreamlinkUrl(stream.platform, stream.id).has_value();
         });
 }
 
