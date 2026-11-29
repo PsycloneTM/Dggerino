@@ -164,3 +164,47 @@ TEST(DggStream, UrlPointsAtTheStreamInfoEndpoint)
 {
     EXPECT_EQ(dggStreamInfoUrl().path(), QString("/api/info/stream"));
 }
+
+// The live socket pushes the same entries without the `success` flag
+TEST(DggStreamInfoFrame, LiveOnTwoPlatformsMatchesTheHttpAnswer)
+{
+    const auto http = parseDggStreamInfo(json(LIVE_ON_TWO));
+    ASSERT_TRUE(http.has_value());
+
+    auto root = json(LIVE_ON_TWO);
+    QJsonObject frame;
+    frame["type"] = "dggApi:streamInfo";
+    frame["cacheable"] = true;
+    frame["data"] = root.value("data");
+
+    const auto live = parseDggStreamInfoFrame(frame);
+    ASSERT_TRUE(live.has_value());
+    EXPECT_EQ(*live, *http);
+}
+
+TEST(DggStreamInfoFrame, NothingLiveIsARealAnswer)
+{
+    const auto frame = json(R"({
+      "type": "dggApi:streamInfo",
+      "data": {"streams": {"twitch": null, "youtube": null, "kick": null}}
+    })");
+
+    const auto info = parseDggStreamInfoFrame(frame);
+    ASSERT_TRUE(info.has_value());
+    EXPECT_FALSE(info->isLive);
+}
+
+TEST(DggStreamInfoFrame, OtherFramesAndMalformedDataAreIgnored)
+{
+    EXPECT_FALSE(parseDggStreamInfoFrame(
+                     json(R"({"type": "dggApi:embeds", "data": []})"))
+                     .has_value());
+    EXPECT_FALSE(parseDggStreamInfoFrame(
+                     json(R"({"type": "dggApi:streamInfo", "data": []})"))
+                     .has_value());
+    EXPECT_FALSE(parseDggStreamInfoFrame(
+                     json(R"({"type": "dggApi:streamInfo", "data": {}})"))
+                     .has_value());
+    EXPECT_FALSE(parseDggStreamInfoFrame(json(R"({"data": {"streams": {}}})"))
+                     .has_value());
+}

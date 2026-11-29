@@ -60,26 +60,12 @@ QString DggStreamInfo::uptime(const QDateTime &now) const
     return dggFormatUptime(this->startedAt.secsTo(now));
 }
 
-std::optional<DggStreamInfo> parseDggStreamInfo(const QJsonObject &root)
+namespace {
+
+/// Folds the per-platform entries (`{"youtube": {...}|null, ...}`) into one
+/// answer. Shared by the HTTP answer and the live socket's frame.
+DggStreamInfo foldStreams(const QJsonObject &streams)
 {
-    if (!root.value("success"_L1).toBool(false))
-    {
-        return std::nullopt;
-    }
-
-    const auto data = root.value("data"_L1);
-    if (!data.isObject())
-    {
-        return std::nullopt;
-    }
-
-    const auto streamsValue = data.toObject().value("streams"_L1);
-    if (!streamsValue.isObject())
-    {
-        return std::nullopt;
-    }
-    const auto streams = streamsValue.toObject();
-
     DggStreamInfo out;
     bool haveThumbnailJpg = false;
 
@@ -134,6 +120,53 @@ std::optional<DggStreamInfo> parseDggStreamInfo(const QJsonObject &root)
     }
 
     return out;
+}
+
+}  // namespace
+
+std::optional<DggStreamInfo> parseDggStreamInfo(const QJsonObject &root)
+{
+    if (!root.value("success"_L1).toBool(false))
+    {
+        return std::nullopt;
+    }
+
+    const auto data = root.value("data"_L1);
+    if (!data.isObject())
+    {
+        return std::nullopt;
+    }
+
+    const auto streams = data.toObject().value("streams"_L1);
+    if (!streams.isObject())
+    {
+        return std::nullopt;
+    }
+
+    return foldStreams(streams.toObject());
+}
+
+std::optional<DggStreamInfo> parseDggStreamInfoFrame(const QJsonObject &message)
+{
+    if (message.value("type"_L1).toString() != "dggApi:streamInfo"_L1)
+    {
+        return std::nullopt;
+    }
+
+    // Like the HTTP answer, minus the `success` flag
+    const auto data = message.value("data"_L1);
+    if (!data.isObject())
+    {
+        return std::nullopt;
+    }
+
+    const auto streams = data.toObject().value("streams"_L1);
+    if (!streams.isObject())
+    {
+        return std::nullopt;
+    }
+
+    return foldStreams(streams.toObject());
 }
 
 }  // namespace chatterino

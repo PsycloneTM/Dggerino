@@ -12,6 +12,7 @@
 #include "providers/dgg/DggChannel.hpp"
 #include "providers/dgg/DggCombo.hpp"
 #include "providers/dgg/DggFrame.hpp"
+#include "providers/dgg/DggLiveSocket.hpp"
 #include "providers/dgg/DggMentions.hpp"
 #include "providers/dgg/DggMessage.hpp"
 #include "providers/dgg/DggMessageBuilder.hpp"
@@ -281,10 +282,10 @@ std::shared_ptr<Channel> DggChatServer::getOrCreate()
                 {
                     this->socket_->stop();
                 }
-                this->stopStreamPolling();
+                this->stopStreamUpdates();
             }));
 
-        this->startStreamPolling();
+        this->startStreamUpdates();
     }
 
     this->ensureConnected(chan);
@@ -294,6 +295,59 @@ std::shared_ptr<Channel> DggChatServer::getOrCreate()
 std::shared_ptr<DggChannel> DggChatServer::channel() const
 {
     return this->channel_.lock();
+}
+
+DggLiveSocket &DggChatServer::liveSocket()
+{
+    assertInGuiThread();
+
+    if (!this->liveSocket_)
+    {
+        this->liveSocket_ = std::make_unique<DggLiveSocket>();
+        this->liveStreamInfoConnection_ =
+            pajlada::Signals::ScopedConnection(
+                this->liveSocket_->streamInfoReceived.connect(
+                    [this](const DggStreamInfo &info) {
+                        this->onLiveStreamInfo(info);
+                    }));
+    }
+    return *this->liveSocket_;
+}
+
+void DggChatServer::startStreamUpdates()
+{
+    this->liveSocket().start();
+    this->startStreamPolling();
+}
+
+void DggChatServer::stopStreamUpdates()
+{
+    if (this->liveSocket_)
+    {
+        this->liveSocket_->stop();
+    }
+    this->liveStreamInfoAt_.reset();
+    this->stopStreamPolling();
+}
+
+void DggChatServer::onLiveStreamInfo(const DggStreamInfo &info)
+{
+    auto chan = this->channel_.lock();
+    if (!chan)
+    {
+        return;
+    }
+
+    this->liveStreamInfoAt_ = std::chrono::steady_clock::now();
+    chan->setStreamInfo(info);
+}
+
+bool DggChatServer::liveStreamInfoIsFresh() const
+{
+    return this->liveSocket_ && this->liveSocket_->isOpen() &&
+           this->liveStreamInfoAt_ &&
+           (std::chrono::steady_clock::now() - *this->liveStreamInfoAt_) <
+               STREAM_SOCKET_FRESH;
 }
 
 void DggChatServer::startStreamPolling()
@@ -309,8 +363,15 @@ void DggChatServer::startStreamPolling()
     }
 
     this->streamTimer_->start();
-    // no need to wait a whole interval to learn whether it is live
-    this->fetchStreamInfo();
+    // The socket pushes the stream info as soon as it connects, which is
+    // quicker than a request. Give it a moment before falling back on HTTP, so
+    // the common case makes no request at all.
+    QTimer::singleShot(STREAM_SOCKET_GRACE, this, [this] {
+        if (this->streamTimer_ && this->streamTimer_->isActive())
+        {
+            this->fetchStreamInfo();
+        }
+    });
 }
 
 void DggChatServer::stopStreamPolling()
@@ -334,15 +395,26 @@ void DggChatServer::fetchStreamInfo()
     {
         return;
     }
+    if (this->liveStreamInfoIsFresh())
+    {
+        // the site told us itself a moment ago
+        return;
+    }
     this->streamFetchBusy_ = true;
+    const auto startedAt = std::chrono::steady_clock::now();
 
     NetworkRequest(dggStreamInfoUrl())
         .caller(this)
         .timeout(STREAM_FETCH_TIMEOUT_MS)
-        .onSuccess([this, weak = std::weak_ptr<DggChannel>(chan)](
+        .onSuccess([this, startedAt, weak = std::weak_ptr<DggChannel>(chan)](
                        const NetworkResult &result) {
             auto chan = weak.lock();
             if (!chan)
+            {
+                return;
+            }
+            // The socket told something newer while this was on its way
+            if (this->liveStreamInfoAt_ && *this->liveStreamInfoAt_ > startedAt)
             {
                 return;
             }

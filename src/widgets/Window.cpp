@@ -136,23 +136,12 @@ void Window::showFollowedChannels()
     window->activateWindow();
 }
 
-void Window::showDggEmbeds(const std::shared_ptr<DggChannel> &channel)
+void Window::showDggEmbeds()
 {
-    if (channel == nullptr)
-    {
-        return;
-    }
-
     auto *window = this->findChild<DggEmbedsWindow *>();
-    if (window != nullptr && !window->isFor(channel.get()))
-    {
-        // it lists the embeds of a chat that was closed since
-        window->close();
-        window = nullptr;
-    }
     if (window == nullptr)
     {
-        window = new DggEmbedsWindow(channel, this);
+        window = new DggEmbedsWindow(this);
     }
     window->show();
     window->raise();

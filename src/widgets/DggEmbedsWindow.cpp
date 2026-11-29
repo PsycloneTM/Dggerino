@@ -5,8 +5,11 @@
 #include "widgets/DggEmbedsWindow.hpp"
 
 #include "Application.hpp"
+#include "common/network/NetworkCommon.hpp"
+#include "common/network/NetworkRequest.hpp"
+#include "common/network/NetworkResult.hpp"
 #include "controllers/hotkeys/HotkeyController.hpp"
-#include "providers/dgg/DggChannel.hpp"
+#include "providers/dgg/DggChatServer.hpp"
 #include "providers/dgg/DggMessage.hpp"
 #include "singletons/Settings.hpp"
 #include "util/Clipboard.hpp"
@@ -14,126 +17,116 @@
 #include "widgets/Window.hpp"
 
 #include <QAbstractItemView>
-#include <QCheckBox>
+#include <QBuffer>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QHeaderView>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 #include <QTableView>
-#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
-#include <algorithm>
-#include <cassert>
+#include <chrono>
 #include <cstdint>
-#include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace chatterino {
 
-using namespace Qt::StringLiterals;
+using namespace Qt::Literals;
 
 namespace {
 
 constexpr auto PLATFORM_ROLE = Qt::UserRole;
 constexpr auto SORT_ROLE = Qt::UserRole + 1;
 constexpr auto ID_ROLE = Qt::UserRole + 2;
-constexpr auto LIVE_ROLE = Qt::UserRole + 3;
-constexpr auto WATCHERS_ROLE = Qt::UserRole + 4;
-
-/// The site lists an embed once two people watch it.
-constexpr qsizetype MIN_WATCHERS = 2;
-/// Names shown in the cell, and in its tooltip
-constexpr qsizetype CELL_NAMES = 5;
-constexpr qsizetype TOOLTIP_NAMES = 30;
-/// Entries of the "Open profile" menu
-constexpr qsizetype PROFILE_ENTRIES = 20;
+constexpr auto PREVIEW_ROLE = Qt::UserRole + 3;
 
 enum class Column : std::uint8_t {
-    Embed,
+    Stream,
+    Platform,
     Watchers,
-    Live,
-    Watching,
+    Viewers,
+    Title,
     Count,
 };
 
-/// "a, b, c +4"
-QString joinNames(const QStringList &nicks, qsizetype limit,
-                  const QString &separator)
-{
-    if (nicks.size() <= limit)
-    {
-        return nicks.join(separator);
-    }
-
-    return nicks.first(limit).join(separator) + separator +
-           u"+%1 more"_s.arg(nicks.size() - limit);
-}
+/// A thumbnail is fetched again after this long, like the split header does
+constexpr qint64 THUMBNAIL_MAX_AGE_MS = 5LL * 60 * 1000;
+/// Thumbnails are scaled down to this width for the tooltip
+constexpr int THUMBNAIL_WIDTH = 320;
 
 /// The link of the stream on its own site, for the platforms chat-gui makes
-/// embeds of (see its HashLinkConverter). Nullopt for anything else.
+/// embeds of (see its HashLinkConverter). Nullopt for anything else. The id
+/// comes from the server, so it is escaped.
 std::optional<QUrl> platformUrl(const QString &platform, const QString &id)
 {
-    const auto encode = [](const QString &text) {
-        return QString::fromUtf8(QUrl::toPercentEncoding(text, "/"));
-    };
+    const auto encoded = QString::fromUtf8(QUrl::toPercentEncoding(id));
 
     if (platform == u"twitch"_s)
     {
-        return QUrl(u"https://twitch.tv/"_s + encode(id));
-    }
-    if (platform == u"twitch-vod"_s)
-    {
-        return QUrl(u"https://twitch.tv/videos/"_s + encode(id));
-    }
-    if (platform == u"twitch-clip"_s)
-    {
-        return QUrl(u"https://clips.twitch.tv/"_s + encode(id));
-    }
-    if (platform == u"youtube"_s)
-    {
-        // `ID?t=5` carries a timestamp
-        return QUrl(u"https://www.youtube.com/watch?v="_s +
-                    encode(id.section(u'?', 0, 0)));
-    }
-    if (platform == u"rumble"_s)
-    {
-        return QUrl(u"https://rumble.com/embed/"_s + encode(id) + u"/"_s);
-    }
-    if (platform == u"angelthump"_s)
-    {
-        return QUrl(u"https://angelthump.com/"_s + encode(id));
+        return QUrl(u"https://www.twitch.tv/"_s + encoded);
     }
     if (platform == u"kick"_s)
     {
-        return QUrl(u"https://kick.com/"_s + encode(id));
+        return QUrl(u"https://kick.com/"_s + encoded);
     }
-    if (platform == u"kick-vod"_s)
+    if (platform == u"angelthump"_s)
     {
-        // `<channel>/<video id>`
-        const auto slash = id.indexOf(u'/');
-        if (slash > 0 && slash < id.size() - 1)
-        {
-            return QUrl(u"https://kick.com/"_s + encode(id.left(slash)) +
-                        u"/videos/"_s + encode(id.mid(slash + 1)));
-        }
+        return QUrl(u"https://angelthump.com/"_s + encoded);
+    }
+    if (platform == u"youtube"_s)
+    {
+        return QUrl(u"https://www.youtube.com/watch?v="_s + encoded);
+    }
+    if (platform == u"rumble"_s)
+    {
+        return QUrl(u"https://rumble.com/embed/"_s + encoded + u'/');
     }
     return std::nullopt;
 }
 
-void openUrl(const QUrl &url)
+void openLink(const QUrl &url)
 {
     if (getSettings()->openLinksIncognito && supportsIncognitoLinks())
     {
         openLinkIncognito(url.toString(QUrl::FullyEncoded));
-        return;
     }
-    QDesktopServices::openUrl(url);
+    else
+    {
+        QDesktopServices::openUrl(url);
+    }
+}
+
+/// The thumbnail as a base64 JPEG, scaled down for a tooltip. Empty if Qt
+/// can't read the image (a `.webp` needs an image plugin).
+QString encodeThumbnail(const QByteArray &data)
+{
+    QImage image;
+    if (!image.loadFromData(data) || image.isNull())
+    {
+        return {};
+    }
+
+    if (image.width() > THUMBNAIL_WIDTH)
+    {
+        image = image.scaledToWidth(THUMBNAIL_WIDTH, Qt::SmoothTransformation);
+    }
+
+    QByteArray out;
+    QBuffer buffer(&out);
+    buffer.open(QIODevice::WriteOnly);
+    if (!image.save(&buffer, "JPG", 85))
+    {
+        return {};
+    }
+    return QString::fromLatin1(out.toBase64());
 }
 
 }  // namespace
@@ -158,41 +151,27 @@ public:
         this->invalidateFilter();
     }
 
-    void setOnlyLive(bool onlyLive)
-    {
-        if (this->onlyLive == onlyLive)
-        {
-            return;
-        }
-
-        this->onlyLive = onlyLive;
-        this->invalidateFilter();
-    }
-
 protected:
     bool filterAcceptsRow(int sourceRow,
                           const QModelIndex &sourceParent) const override
     {
-        const auto first = this->sourceModel()->index(
-            sourceRow, int(Column::Embed), sourceParent);
-        if (this->onlyLive && !first.data(LIVE_ROLE).toBool())
-        {
-            return false;
-        }
-
         if (this->query.isEmpty())
         {
             return true;
         }
 
-        // the cell only shows a few names, so look in the whole list
-        return first.data(Qt::DisplayRole)
-                   .toString()
-                   .contains(this->query, Qt::CaseInsensitive) ||
-               first.data(WATCHERS_ROLE)
-                   .toStringList()
-                   .join(u' ')
-                   .contains(this->query, Qt::CaseInsensitive);
+        for (int column = 0; column < int(Column::Count); ++column)
+        {
+            if (this->sourceModel()
+                    ->index(sourceRow, column, sourceParent)
+                    .data(Qt::DisplayRole)
+                    .toString()
+                    .contains(this->query, Qt::CaseInsensitive))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool lessThan(const QModelIndex &left,
@@ -204,9 +183,9 @@ protected:
         }
 
         const auto leftName =
-            left.sibling(left.row(), int(Column::Embed)).data().toString();
+            left.sibling(left.row(), int(Column::Stream)).data().toString();
         const auto rightName =
-            right.sibling(right.row(), int(Column::Embed)).data().toString();
+            right.sibling(right.row(), int(Column::Stream)).data().toString();
         const auto comparison =
             leftName.compare(rightName, Qt::CaseInsensitive);
         return this->sortOrder() == Qt::AscendingOrder ? comparison < 0
@@ -215,38 +194,30 @@ protected:
 
 private:
     QString query;
-    bool onlyLive{false};
 };
 
-DggEmbedsWindow::DggEmbedsWindow(const std::shared_ptr<DggChannel> &channel,
-                                 Window *parent)
+DggEmbedsWindow::DggEmbedsWindow(Window *parent)
     : BasePopup(
           {BaseWindow::EnableCustomFrame, BaseWindow::DisableLayoutSave,
            BaseWindow::ClearBuffersOnDpiChange, BaseWindow::BoundsCheckOnShow},
           parent)
     , ui{
           .search = new QLineEdit(this),
-          .onlyLive =
-              new QCheckBox("Only platforms Destiny is live on", this),
           .status = new QLabel(this),
           .model = new QStandardItemModel(this),
           .proxyModel = new DggEmbedsFilterModel(this),
           .list = new QTableView(this),
       }
-    , channel_(channel)
-    , refreshTimer_(new QTimer(this))
 {
-    assert(channel != nullptr);
-
     this->setAttribute(Qt::WA_DeleteOnClose);
     this->setWindowTitle("DGG Embeds");
-    this->resize(int(600 * this->scale()), int(400 * this->scale()));
+    this->resize(int(700 * this->scale()), int(400 * this->scale()));
 
-    this->ui.search->setPlaceholderText("Search embeds or watchers");
+    this->ui.search->setPlaceholderText("Search embeds");
 
     this->ui.model->setColumnCount(int(Column::Count));
     this->ui.model->setHorizontalHeaderLabels(
-        {"Embed", "Watchers", "Destiny live", "Watching"});
+        {"Stream", "Platform", "Watchers", "Viewers", "Title"});
 
     this->ui.proxyModel->setSourceModel(this->ui.model);
     this->ui.proxyModel->setSortRole(SORT_ROLE);
@@ -264,11 +235,10 @@ DggEmbedsWindow::DggEmbedsWindow(const std::shared_ptr<DggChannel> &channel,
     this->ui.list->horizontalHeader()->setSectionResizeMode(
         QHeaderView::ResizeToContents);
     this->ui.list->horizontalHeader()->setSectionResizeMode(
-        int(Column::Watching), QHeaderView::Stretch);
+        int(Column::Title), QHeaderView::Stretch);
 
     auto *layout = new QVBoxLayout(this->getLayoutContainer());
     layout->addWidget(this->ui.search);
-    layout->addWidget(this->ui.onlyLive);
     layout->addWidget(this->ui.status);
     layout->addWidget(this->ui.list);
 
@@ -277,38 +247,18 @@ DggEmbedsWindow::DggEmbedsWindow(const std::shared_ptr<DggChannel> &channel,
                          this->ui.proxyModel->setQuery(query);
                          this->updateStatus();
                      });
-    QObject::connect(this->ui.onlyLive, &QCheckBox::toggled, this,
-                     [this](bool onlyLive) {
-                         this->ui.proxyModel->setOnlyLive(onlyLive);
-                         this->updateStatus();
-                     });
     QObject::connect(this->ui.list, &QAbstractItemView::activated, this,
                      [this](const QModelIndex &) {
                          const auto platform = this->selectedPlatform();
                          const auto id = this->selectedId();
                          if (!platform.isEmpty() && !id.isEmpty())
                          {
-                             openUrl(dggBigscreenUrl(platform, id));
+                             openLink(dggBigscreenUrl(platform, id));
                          }
                      });
     QObject::connect(this->ui.list, &QTableView::customContextMenuRequested,
                      this, &DggEmbedsWindow::showContextMenu);
 
-    this->refreshTimer_->setSingleShot(true);
-    this->refreshTimer_->setInterval(500);
-    QObject::connect(this->refreshTimer_, &QTimer::timeout, this, [this] {
-        this->refresh();
-    });
-    const auto scheduleRefresh = [this] {
-        if (!this->refreshTimer_->isActive())
-        {
-            this->refreshTimer_->start();
-        }
-    };
-    // both fire on the GUI thread
-    this->signalHolder_.managedConnect(channel->onlineChanged, scheduleRefresh);
-    this->signalHolder_.managedConnect(channel->streamDataChanged,
-                                       scheduleRefresh);
     this->signalHolder_.managedConnect(getApp()->getHotkeys()->onItemsUpdated,
                                        [this] {
                                            this->clearShortcuts();
@@ -316,13 +266,10 @@ DggEmbedsWindow::DggEmbedsWindow(const std::shared_ptr<DggChannel> &channel,
                                        });
 
     this->addShortcuts();
-    this->refresh();
+    this->connectLive();
 }
 
-bool DggEmbedsWindow::isFor(const DggChannel *channel) const
-{
-    return channel != nullptr && this->channel_.lock().get() == channel;
-}
+DggEmbedsWindow::~DggEmbedsWindow() = default;
 
 void DggEmbedsWindow::addShortcuts()
 {
@@ -347,41 +294,68 @@ void DggEmbedsWindow::addShortcuts()
         HotkeyCategory::PopupWindow, actions, this);
 }
 
-void DggEmbedsWindow::refresh()
+void DggEmbedsWindow::themeChangedEvent()
 {
-    const auto channel = this->channel_.lock();
-    if (!channel)
+    BasePopup::themeChangedEvent();
+    this->rebuild();
+}
+
+void DggEmbedsWindow::connectLive()
+{
+    // The chat server keeps the connection open while a split shows the chat,
+    // and it outlives every window, so this only listens
+    this->socket_ = &getApp()->getDggChatServer()->liveSocket();
+
+    this->connected_ = this->socket_->isOpen();
+    this->received_ = this->socket_->embeds().has_value();
+
+    this->liveConnections_.managedConnect(this->socket_->opened, [this] {
+        this->connected_ = true;
+        this->updateStatus();
+    });
+    this->liveConnections_.managedConnect(
+        this->socket_->closed, [this](std::chrono::milliseconds /*retryIn*/) {
+            this->connected_ = false;
+            if (!this->received_)
+            {
+                this->failedAttempts_++;
+            }
+            this->updateStatus();
+        });
+    this->liveConnections_.managedConnect(
+        this->socket_->embedsChanged,
+        [this](const std::vector<DggLiveEmbed> &embeds) {
+            this->received_ = true;
+            this->setEmbeds(embeds);
+        });
+
+    // What the site sent before this window was opened
+    if (this->socket_->embeds())
     {
-        // the chat was closed under the window
-        this->close();
+        this->setEmbeds(*this->socket_->embeds());
+    }
+    this->updateStatus();
+}
+
+void DggEmbedsWindow::setEmbeds(std::vector<DggLiveEmbed> embeds)
+{
+    // The site repeats its list now and then. Don't rebuild for nothing, it
+    // would reset the hover and the scroll position.
+    const auto unchanged =
+        embeds == this->embeds_ &&
+        this->ui.model->rowCount() == static_cast<int>(embeds.size());
+    if (unchanged)
+    {
+        this->updateStatus();
         return;
     }
 
-    struct Group {
-        QString platform;
-        QString id;
-        QStringList nicks;
-    };
+    this->embeds_ = std::move(embeds);
+    this->rebuild();
+}
 
-    // Platforms are compared without case, ids as they are written (a
-    // YouTube id is case sensitive)
-    std::map<QString, Group> groups;
-    for (const auto &user : channel->onlineUsers())
-    {
-        if (user.watchingPlatform.isEmpty() || user.watchingId.isEmpty())
-        {
-            continue;
-        }
-
-        const auto platform = user.watchingPlatform.toLower();
-        auto &group = groups[platform + u'/' + user.watchingId];
-        group.platform = platform;
-        group.id = user.watchingId;
-        group.nicks.push_back(user.nick);
-    }
-
-    const auto &livePlatforms = channel->streamInfo().platforms;
-
+void DggEmbedsWindow::rebuild()
+{
     QString selectedKey;
     if (this->ui.list->currentIndex().isValid())
     {
@@ -391,20 +365,12 @@ void DggEmbedsWindow::refresh()
     this->ui.list->setUpdatesEnabled(false);
     this->ui.model->removeRows(0, this->ui.model->rowCount());
 
-    for (auto &[key, group] : groups)
+    QSet<QString> previews;
+    for (const auto &embed : this->embeds_)
     {
-        if (group.nicks.size() < MIN_WATCHERS)
-        {
-            continue;
-        }
-
-        std::ranges::sort(group.nicks, [](const QString &a, const QString &b) {
-            return a.compare(b, Qt::CaseInsensitive) < 0;
-        });
-
-        const auto live = livePlatforms.contains(group.platform);
-        const auto embed = group.platform + u'/' + group.id;
-        const auto names = joinNames(group.nicks, CELL_NAMES, u", "_s);
+        const auto platform = embed.platform.toLower();
+        const auto name =
+            embed.displayName.isEmpty() ? embed.id : embed.displayName;
 
         QList<QStandardItem *> items;
         items.reserve(int(Column::Count));
@@ -412,30 +378,60 @@ void DggEmbedsWindow::refresh()
         {
             auto *item = new QStandardItem;
             item->setEditable(false);
+            if (!embed.live)
+            {
+                // the site greys out a stream that isn't live
+                item->setForeground(
+                    this->palette().color(QPalette::Disabled, QPalette::Text));
+            }
             items.append(item);
         }
 
-        items[int(Column::Embed)]->setText(embed);
-        items[int(Column::Embed)]->setData(embed.toCaseFolded(), SORT_ROLE);
-        items[int(Column::Embed)]->setData(group.platform, PLATFORM_ROLE);
-        items[int(Column::Embed)]->setData(group.id, ID_ROLE);
-        items[int(Column::Embed)]->setData(live, LIVE_ROLE);
-        items[int(Column::Embed)]->setData(group.nicks, WATCHERS_ROLE);
+        items[int(Column::Stream)]->setText(name);
+        items[int(Column::Stream)]->setData(name.toCaseFolded(), SORT_ROLE);
+        items[int(Column::Stream)]->setData(platform, PLATFORM_ROLE);
+        items[int(Column::Stream)]->setData(embed.id, ID_ROLE);
+        items[int(Column::Stream)]->setData(embed.previewUrl, PREVIEW_ROLE);
 
-        items[int(Column::Watchers)]->setText(
-            QString::number(group.nicks.size()));
-        items[int(Column::Watchers)]->setData(int(group.nicks.size()),
-                                              SORT_ROLE);
+        items[int(Column::Platform)]->setText(platform);
+        items[int(Column::Platform)]->setData(platform, SORT_ROLE);
 
-        items[int(Column::Live)]->setText(live ? u"Live"_s : QString());
-        items[int(Column::Live)]->setData(live ? 1 : 0, SORT_ROLE);
+        items[int(Column::Watchers)]->setText(QString::number(embed.count));
+        items[int(Column::Watchers)]->setData(embed.count, SORT_ROLE);
 
-        items[int(Column::Watching)]->setText(names);
-        items[int(Column::Watching)]->setData(names.toCaseFolded(), SORT_ROLE);
-        items[int(Column::Watching)]->setToolTip(
-            joinNames(group.nicks, TOOLTIP_NAMES, u"\n"_s));
+        items[int(Column::Viewers)]->setText(
+            embed.viewers ? QString::number(*embed.viewers) : QString());
+        items[int(Column::Viewers)]->setData(embed.viewers.value_or(-1),
+                                             SORT_ROLE);
+
+        items[int(Column::Title)]->setText(embed.title);
+        items[int(Column::Title)]->setData(embed.title.toCaseFolded(),
+                                           SORT_ROLE);
 
         this->ui.model->appendRow(items);
+        this->updateTooltip(this->ui.model->rowCount() - 1);
+
+        if (embed.live && !embed.previewUrl.isEmpty())
+        {
+            previews.insert(embed.previewUrl);
+        }
+    }
+
+    // forget the thumbnails of embeds that are gone
+    for (auto it = this->thumbnails_.begin(); it != this->thumbnails_.end();)
+    {
+        if (previews.contains(it.key()))
+        {
+            ++it;
+        }
+        else
+        {
+            it = this->thumbnails_.erase(it);
+        }
+    }
+    for (const auto &url : previews)
+    {
+        this->loadThumbnail(url);
     }
 
     if (!selectedKey.isEmpty())
@@ -452,22 +448,126 @@ void DggEmbedsWindow::refresh()
             }
         }
     }
-    this->ui.list->setUpdatesEnabled(true);
 
+    this->ui.list->setUpdatesEnabled(true);
     this->updateStatus();
+}
+
+void DggEmbedsWindow::loadThumbnail(const QString &url)
+{
+    const QUrl parsed(url);
+    // the address comes from the server: only ever fetch https
+    if (parsed.scheme() != u"https"_s || this->pendingThumbnails_.contains(url))
+    {
+        return;
+    }
+
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    if (const auto known = this->thumbnails_.constFind(url);
+        known != this->thumbnails_.constEnd() &&
+        now - known->fetchedAt < THUMBNAIL_MAX_AGE_MS)
+    {
+        return;
+    }
+
+    this->pendingThumbnails_.insert(url);
+    NetworkRequest(parsed, NetworkRequestType::Get)
+        .caller(this)
+        .followRedirects(true)
+        .onSuccess([this, url](const auto &result) {
+            this->thumbnails_.insert(
+                url, {encodeThumbnail(result.getData()),
+                      QDateTime::currentMSecsSinceEpoch()});
+            this->applyThumbnail(url);
+        })
+        .onError([this, url](const auto & /*result*/) {
+            // remembered, so a broken address isn't asked for again at once
+            this->thumbnails_.insert(
+                url, {QString(), QDateTime::currentMSecsSinceEpoch()});
+        })
+        .finally([this, url] {
+            this->pendingThumbnails_.remove(url);
+        })
+        .execute();
+}
+
+void DggEmbedsWindow::applyThumbnail(const QString &url)
+{
+    for (std::size_t row = 0; row < this->embeds_.size(); ++row)
+    {
+        if (this->embeds_[row].previewUrl == url)
+        {
+            this->updateTooltip(static_cast<int>(row));
+        }
+    }
+}
+
+void DggEmbedsWindow::updateTooltip(int row)
+{
+    if (row < 0 || static_cast<std::size_t>(row) >= this->embeds_.size())
+    {
+        return;
+    }
+
+    const auto &embed = this->embeds_[static_cast<std::size_t>(row)];
+    const auto name =
+        embed.displayName.isEmpty() ? embed.id : embed.displayName;
+
+    QString html;
+    if (const auto thumbnail = this->thumbnails_.constFind(embed.previewUrl);
+        thumbnail != this->thumbnails_.constEnd() && !thumbnail->data.isEmpty())
+    {
+        html += u"<img src=\"data:image/jpg;base64,"_s + thumbnail->data +
+                u"\"><br>"_s;
+    }
+    html += u"<b>"_s + name.toHtmlEscaped() + u"</b>"_s;
+    if (!embed.title.isEmpty())
+    {
+        html += u"<br>"_s + embed.title.toHtmlEscaped();
+    }
+
+    for (int column = 0; column < int(Column::Count); ++column)
+    {
+        if (auto *item = this->ui.model->item(row, column))
+        {
+            item->setToolTip(html);
+        }
+    }
 }
 
 void DggEmbedsWindow::updateStatus()
 {
-    const auto channel = this->channel_.lock();
-
-    if (this->ui.proxyModel->rowCount() > 0)
+    if (!this->received_)
+    {
+        if (this->connected_)
+        {
+            this->ui.status->setText("Waiting for embeds...");
+        }
+        else if (!this->socket_->isWanted())
+        {
+            this->ui.status->setText("Not connected: no DGG chat is open.");
+        }
+        else if (this->failedAttempts_ > 0)
+        {
+            this->ui.status->setText(
+                "Couldn't connect to destiny.gg. Retrying...");
+        }
+        else
+        {
+            this->ui.status->setText("Connecting to destiny.gg...");
+        }
+    }
+    else if (!this->connected_)
+    {
+        // the rows are what the site said last. The connection is only
+        // dropped for good once no split shows the chat anymore.
+        this->ui.status->setText(this->socket_->isWanted()
+                                     ? "Connection lost. Reconnecting..."
+                                     : "Not connected: no DGG chat is open.");
+    }
+    else if (this->ui.proxyModel->rowCount() > 0)
     {
         this->ui.status->clear();
-    }
-    else if (channel && channel->onlineCount() == 0)
-    {
-        this->ui.status->setText("Waiting for the user list...");
     }
     else if (this->ui.model->rowCount() > 0)
     {
@@ -475,7 +575,7 @@ void DggEmbedsWindow::updateStatus()
     }
     else
     {
-        this->ui.status->setText("No embed has two or more watchers yet.");
+        this->ui.status->setText("No embeds are live right now.");
     }
 
     this->ui.status->setVisible(!this->ui.status->text().isEmpty());
@@ -483,26 +583,18 @@ void DggEmbedsWindow::updateStatus()
 
 QString DggEmbedsWindow::selectedPlatform() const
 {
-    return this->ui.list->currentIndex()
-        .sibling(this->ui.list->currentIndex().row(), int(Column::Embed))
+    const auto index = this->ui.list->currentIndex();
+    return index.sibling(index.row(), int(Column::Stream))
         .data(PLATFORM_ROLE)
         .toString();
 }
 
 QString DggEmbedsWindow::selectedId() const
 {
-    return this->ui.list->currentIndex()
-        .sibling(this->ui.list->currentIndex().row(), int(Column::Embed))
+    const auto index = this->ui.list->currentIndex();
+    return index.sibling(index.row(), int(Column::Stream))
         .data(ID_ROLE)
         .toString();
-}
-
-QStringList DggEmbedsWindow::selectedWatchers() const
-{
-    return this->ui.list->currentIndex()
-        .sibling(this->ui.list->currentIndex().row(), int(Column::Embed))
-        .data(WATCHERS_ROLE)
-        .toStringList();
 }
 
 void DggEmbedsWindow::showContextMenu(QPoint position)
@@ -517,18 +609,17 @@ void DggEmbedsWindow::showContextMenu(QPoint position)
 
     const auto bigscreen = dggBigscreenUrl(platform, id);
     const auto original = platformUrl(platform, id);
-    const auto watchers = this->selectedWatchers();
 
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
 
     menu->addAction("Open &bigscreen in browser", this, [bigscreen] {
-        openUrl(bigscreen);
+        openLink(bigscreen);
     });
     if (original)
     {
-        menu->addAction("Open &platform link", this, [url = *original] {
-            openUrl(url);
+        menu->addAction("Open &stream page", this, [url = *original] {
+            openLink(url);
         });
     }
     menu->addSeparator();
@@ -538,29 +629,9 @@ void DggEmbedsWindow::showContextMenu(QPoint position)
     });
     if (original)
     {
-        menu->addAction("Copy platform &link", this, [url = *original] {
+        menu->addAction("Copy stream &link", this, [url = *original] {
             crossPlatformCopy(url.toString(QUrl::FullyEncoded));
         });
-    }
-
-    if (!watchers.isEmpty())
-    {
-        menu->addSeparator();
-        auto *profiles = menu->addMenu("Open &profile of");
-        for (const auto &nick : watchers.first(
-                 std::min<qsizetype>(watchers.size(), PROFILE_ENTRIES)))
-        {
-            profiles->addAction(nick, this, [nick] {
-                openUrl(dggProfileUrl(nick));
-            });
-        }
-        if (watchers.size() > PROFILE_ENTRIES)
-        {
-            profiles
-                ->addAction(u"+%1 more in the tooltip"_s.arg(watchers.size() -
-                                                             PROFILE_ENTRIES))
-                ->setEnabled(false);
-        }
     }
 
     menu->popup(this->ui.list->viewport()->mapToGlobal(position));

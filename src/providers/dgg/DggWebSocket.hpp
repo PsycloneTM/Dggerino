@@ -107,6 +107,10 @@ private:
     bool retryEnabled_ = true;
 };
 
+/// How long to wait before the next reconnect attempt, after `attempts` failed
+/// ones: jittered exponential backoff, shared by the sockets to destiny.gg.
+std::chrono::milliseconds dggReconnectDelay(unsigned attempts);
+
 /// Whether `key` can be sent as a cookie value as is: not empty, and no spaces,
 /// control characters, `;`, `,`, `"` or `\`. A real login key is 64 letters and
 /// digits; this only keeps a pasted mistake from breaking the header.

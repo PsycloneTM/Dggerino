@@ -4,72 +4,98 @@
 
 #pragma once
 
+#include "providers/dgg/DggLiveSocket.hpp"
 #include "widgets/BasePopup.hpp"
 
+#include <pajlada/signals/signalholder.hpp>
+#include <QHash>
+#include <QSet>
 #include <QString>
 
-#include <memory>
+#include <cstdint>
+#include <vector>
 
-class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QPoint;
 class QStandardItemModel;
 class QTableView;
-class QTimer;
 
 namespace chatterino {
 
-class DggChannel;
 class DggEmbedsFilterModel;
 class Window;
 
-/// The embeds that people in destiny.gg chat are watching right now, like the
-/// list on the site: one row per embed, with at least two watchers. It is the
-/// DGG counterpart of FollowedChannelsWindow.
+/// The embeds that destiny.gg lists in the bar of its bigscreen page: the
+/// streams chat is watching that are live. It is the DGG counterpart of
+/// FollowedChannelsWindow.
 ///
-/// Rows are built from the `watching` field of the users connected to chat
-/// (DggChannel::onlineUsers()), so a count is the number of chatters known to
-/// watch the embed, not its viewers on the platform. The stream info of the
-/// site only says which platforms the broadcast is live on, which is why
-/// "Destiny live" is shown per platform and not per embed.
+/// The list is the one the site itself pushes over its live websocket (see
+/// DggLiveSocket), so it has the same watcher counts and the same streams as
+/// the site, and nothing is worked out here. The socket is anonymous. It is
+/// shared with the rest of the DGG chat (the live indicator of the tab uses
+/// it too) and owned by DggChatServer, so the window only listens to it.
+///
+/// Hovering a row shows the thumbnail the site sends for it. Those are
+/// fetched from the platforms' own servers, and only for live embeds.
 class DggEmbedsWindow : public BasePopup
 {
     Q_OBJECT
 
 public:
-    DggEmbedsWindow(const std::shared_ptr<DggChannel> &channel, Window *parent);
-
-    /// Whether the window lists the embeds of this channel.
-    bool isFor(const DggChannel *channel) const;
+    explicit DggEmbedsWindow(Window *parent);
+    ~DggEmbedsWindow() override;
 
 private:
-    void addShortcuts() override;
+    struct Thumbnail {
+        /// Base64 JPEG. Empty if the image couldn't be fetched or read.
+        QString data;
+        /// Milliseconds since the epoch
+        qint64 fetchedAt{};
+    };
 
-    /// Rebuilds the rows from the channel. Closes the window if the channel
-    /// is gone.
-    void refresh();
+    void addShortcuts() override;
+    void themeChangedEvent() override;
+
+    void connectLive();
+
+    /// Rebuilds the rows from the list the site sent.
+    void setEmbeds(std::vector<DggLiveEmbed> embeds);
+    void rebuild();
     void updateStatus();
     void showContextMenu(QPoint position);
 
+    void loadThumbnail(const QString &url);
+    void applyThumbnail(const QString &url);
+    void updateTooltip(int row);
+
     QString selectedPlatform() const;
     QString selectedId() const;
-    QStringList selectedWatchers() const;
 
     struct {
         QLineEdit *search;
-        QCheckBox *onlyLive;
         QLabel *status;
         QStandardItemModel *model;
         DggEmbedsFilterModel *proxyModel;
         QTableView *list;
     } ui;
 
-    std::weak_ptr<DggChannel> channel_;
+    /// The last list the site sent. Row `i` of the model is `embeds_[i]`.
+    std::vector<DggLiveEmbed> embeds_;
 
-    /// Joins, quits and stream updates arrive in bursts: the rows are rebuilt
-    /// at most every 500 ms.
-    QTimer *refreshTimer_{};
+    QHash<QString, Thumbnail> thumbnails_;
+    QSet<QString> pendingThumbnails_;
+
+    /// The connection is open right now
+    bool connected_{};
+    /// The site has sent its list since the socket was started
+    bool received_{};
+    /// How often the connection closed before the site sent anything
+    unsigned failedAttempts_{};
+
+    /// Owned by DggChatServer, which outlives the window
+    DggLiveSocket *socket_{};
+    pajlada::Signals::SignalHolder liveConnections_;
 };
 
 }  // namespace chatterino

@@ -57,6 +57,14 @@ QUrl dggStreamInfoUrl();
 /// answer where every platform is null is a real answer: not live.
 std::optional<DggStreamInfo> parseDggStreamInfo(const QJsonObject &root);
 
+/// Reads a frame of the live socket (`wss://live.destiny.gg/`):
+/// `{"type": "dggApi:streamInfo", "data": {"streams": {...}}}`. It carries the
+/// same per-platform entries as the HTTP answer, without the `success` flag.
+///
+/// Nullopt if the frame is of another type or has no `streams`.
+std::optional<DggStreamInfo> parseDggStreamInfoFrame(
+    const QJsonObject &message);
+
 /// `seconds` as `1h 23m`, `43m` or `<1m`. Empty if negative.
 QString dggFormatUptime(qint64 seconds);
 

@@ -471,6 +471,8 @@ set(SOURCE_FILES
         providers/dgg/DggFlairs.hpp
         providers/dgg/DggFrame.cpp
         providers/dgg/DggFrame.hpp
+        providers/dgg/DggLiveSocket.cpp
+        providers/dgg/DggLiveSocket.hpp
         providers/dgg/DggManifest.cpp
         providers/dgg/DggManifest.hpp
         providers/dgg/DggMessage.cpp

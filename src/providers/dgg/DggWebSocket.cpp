@@ -239,18 +239,23 @@ void DggWebSocket::connectNow()
                                    this->generation_));
 }
 
-std::chrono::milliseconds DggWebSocket::retryDelay() const
+std::chrono::milliseconds dggReconnectDelay(unsigned attempts)
 {
     // Full jitter over a window that doubles with every failed attempt. The
     // jitter matters as much as the backoff, because a server restart
     // disconnects every client at once.
-    const auto shift = std::min(this->retryAttempts_, 5U);
+    const auto shift = std::min(attempts, 5U);
     const int64_t window =
         std::min<int64_t>(RETRY_WINDOW_CAP_MS, RETRY_WINDOW_MS << shift);
     const auto jitter = QRandomGenerator::global()->bounded(
         static_cast<qint64>(window - RETRY_MIN_MS));
     return std::chrono::milliseconds{RETRY_MIN_MS +
                                      static_cast<int64_t>(jitter)};
+}
+
+std::chrono::milliseconds DggWebSocket::retryDelay() const
+{
+    return dggReconnectDelay(this->retryAttempts_);
 }
 
 void DggWebSocket::handleOpen(uint64_t id)

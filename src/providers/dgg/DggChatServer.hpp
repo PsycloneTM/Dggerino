@@ -4,6 +4,7 @@
 #include "messages/Message.hpp"
 #include "providers/dgg/DggFrame.hpp"
 #include "providers/dgg/DggMessage.hpp"
+#include "providers/dgg/DggStream.hpp"
 
 #include <pajlada/signals/signalholder.hpp>
 #include <QDateTime>
@@ -27,6 +28,7 @@ class Channel;
 class DggAssets;
 class DggChannel;
 struct DggChatMessage;
+class DggLiveSocket;
 struct DggComboLine;
 class DggWebSocket;
 struct HighlightAlert;
@@ -58,6 +60,10 @@ public:
     Q_DISABLE_COPY_MOVE(DggChatServer)
 
     void initialize();
+
+    /// The connection to the site's live socket. Never null; it is running
+    /// while a split shows the chat. GUI thread only.
+    DggLiveSocket &liveSocket();
 
     /// Returns the DGG channel, creating it if no split currently holds it.
     /// This also makes sure the websocket is connected.
@@ -110,16 +116,35 @@ public:
 private:
     void ensureConnected(const std::shared_ptr<DggChannel> &chan);
 
+    /// Where the broadcast's state comes from: the site pushes it over its
+    /// live socket (see DggLiveSocket) as soon as it changes, which sets
+    /// DggChannel::setStreamInfo(), and lights up the tab. The HTTP request
+    /// below is the safety net for when that socket is down or silent.
+    void startStreamUpdates();
+    void stopStreamUpdates();
+    void onLiveStreamInfo(const DggStreamInfo &info);
+
     /// Asks the site whether the broadcast is live now and then every
-    /// STREAM_POLL_INTERVAL, for as long as the channel exists. The answer
-    /// goes to DggChannel::setStreamInfo(), which lights up the tab.
+    /// STREAM_POLL_INTERVAL, for as long as the channel exists, but only
+    /// while the live socket hasn't told in the last STREAM_SOCKET_FRESH. The
+    /// answer goes to DggChannel::setStreamInfo() as well. GUI thread only.
     void startStreamPolling();
     void stopStreamPolling();
     void fetchStreamInfo();
 
+    /// Whether the live socket told the stream info recently enough to skip
+    /// the HTTP request.
+    bool liveStreamInfoIsFresh() const;
+
     /// How often the site is asked whether the broadcast is live.
     static constexpr std::chrono::milliseconds STREAM_POLL_INTERVAL{60'000};
     static constexpr int STREAM_FETCH_TIMEOUT_MS = 10'000;
+    /// The live socket repeats the stream info now and then, and the site
+    /// pushes it when it changes: after this long without a frame, it is
+    /// not trusted to be current.
+    static constexpr std::chrono::minutes STREAM_SOCKET_FRESH{5};
+    /// How long the HTTP request waits for the socket's first stream info.
+    static constexpr std::chrono::milliseconds STREAM_SOCKET_GRACE{3'000};
 
     void onSocketOpened();
     void onSocketClosed(std::chrono::milliseconds retryIn);
@@ -251,6 +276,14 @@ private:
     /// A request for the stream info is running.
     bool streamFetchBusy_ = false;
     std::unique_ptr<QTimer> streamTimer_;
+    /// When the live socket last told the stream info
+    std::optional<std::chrono::steady_clock::time_point> liveStreamInfoAt_;
+    /// When the running HTTP request was sent
+    /// Created on first use and kept for the life of the server, so the
+    /// signals windows connect to never dangle. Started while the channel
+    /// exists.
+    std::unique_ptr<DggLiveSocket> liveSocket_;
+    pajlada::Signals::ScopedConnection liveStreamInfoConnection_;
     std::unique_ptr<DggWebSocket> socket_;
     pajlada::Signals::SignalHolder signalHolder_;
     /// The current channel's `aboutToClose`; replaced with each new channel.
