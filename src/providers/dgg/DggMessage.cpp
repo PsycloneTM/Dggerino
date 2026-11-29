@@ -232,6 +232,50 @@ QUrl dggBigscreenUrl(const QString &platform, const QString &id)
     return url;
 }
 
+std::optional<QUrl> dggPlatformUrl(const QString &platform, const QString &id)
+{
+    const auto encoded = QString::fromUtf8(QUrl::toPercentEncoding(id));
+
+    if (platform == u"twitch"_s)
+    {
+        return QUrl(u"https://www.twitch.tv/"_s + encoded);
+    }
+    if (platform == u"kick"_s)
+    {
+        return QUrl(u"https://kick.com/"_s + encoded);
+    }
+    if (platform == u"angelthump"_s)
+    {
+        return QUrl(u"https://angelthump.com/"_s + encoded);
+    }
+    if (platform == u"youtube"_s)
+    {
+        return QUrl(u"https://www.youtube.com/watch?v="_s + encoded);
+    }
+    if (platform == u"rumble"_s)
+    {
+        return QUrl(u"https://rumble.com/embed/"_s + encoded + u'/');
+    }
+    return std::nullopt;
+}
+
+QString dggPlatformName(const QString &platform)
+{
+    if (platform == u"youtube"_s)
+    {
+        return u"YouTube"_s;
+    }
+    if (platform == u"angelthump"_s)
+    {
+        return u"AngelThump"_s;
+    }
+    if (platform.isEmpty())
+    {
+        return platform;
+    }
+    return platform.at(0).toUpper() + platform.mid(1);
+}
+
 QString dggMarkdownLink(const QString &text, const QUrl &url)
 {
     // CommonMark: every ASCII punctuation character can be escaped

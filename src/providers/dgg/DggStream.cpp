@@ -85,6 +85,10 @@ DggStreamInfo foldStreams(const QJsonObject &streams)
 
         out.isLive = true;
         out.platforms.push_back(it.key());
+        if (const auto id = stream.value("id"_L1).toString(); !id.isEmpty())
+        {
+            out.streams.push_back({.platform = it.key(), .id = id});
+        }
         out.viewers += static_cast<uint64_t>(std::max<qint64>(
             0, dggClampedInt64(stream.value("viewers"_L1).toDouble())));
 

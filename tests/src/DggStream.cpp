@@ -47,6 +47,9 @@ TEST(DggStream, LiveOnTwoPlatformsIsFoldedTogether)
 
     EXPECT_TRUE(info->isLive);
     EXPECT_EQ(info->platforms, (QStringList{"kick", "youtube"}));
+    ASSERT_EQ(info->streams.size(), 2U);
+    EXPECT_EQ(info->streams[0], (DggLiveStream{"kick", "destiny"}));
+    EXPECT_EQ(info->streams[1], (DggLiveStream{"youtube", "axV3C-IjQuo"}));
     EXPECT_EQ(info->viewers, 4709u + 3399u);
     EXPECT_EQ(info->title, QString("chillin' like a villain"));
     EXPECT_EQ(info->game, QString("Just Chatting"));
@@ -207,4 +210,18 @@ TEST(DggStreamInfoFrame, OtherFramesAndMalformedDataAreIgnored)
                      .has_value());
     EXPECT_FALSE(parseDggStreamInfoFrame(json(R"({"data": {"streams": {}}})"))
                      .has_value());
+}
+
+TEST(DggStream, ALivePlatformWithoutAnIdHasNoStream)
+{
+    const auto info = parseDggStreamInfo(json(R"({
+      "success": true,
+      "data": {"streams": {
+        "youtube": {"live": true, "viewers": 1},
+        "kick": {"live": false, "id": "destiny"}
+      }}
+    })"));
+    ASSERT_TRUE(info.has_value());
+    EXPECT_EQ(info->platforms, QStringList{"youtube"});
+    EXPECT_TRUE(info->streams.empty());
 }

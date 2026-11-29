@@ -764,3 +764,29 @@ TEST(DggMessage, AVestaboardTileCodeStaysSmall)
     EXPECT_EQ(board->characters[0][1], 1000);
     EXPECT_EQ(board->characters[0][2], -1000);
 }
+
+TEST(DggMessage, PlatformUrlOfTheStreamOnItsOwnSite)
+{
+    EXPECT_EQ(dggPlatformUrl("kick", "destiny"),
+              QUrl("https://kick.com/destiny"));
+    EXPECT_EQ(dggPlatformUrl("youtube", "axV3C-IjQuo"),
+              QUrl("https://www.youtube.com/watch?v=axV3C-IjQuo"));
+    EXPECT_FALSE(dggPlatformUrl("facebook", "x").has_value());
+}
+
+TEST(DggMessage, PlatformUrlEscapesTheIdFromTheServer)
+{
+    const auto url = dggPlatformUrl("youtube", "a&b=c d");
+    ASSERT_TRUE(url.has_value());
+    EXPECT_EQ(url->toString(QUrl::FullyEncoded),
+              QString("https://www.youtube.com/watch?v=a%26b%3Dc%20d"));
+}
+
+TEST(DggMessage, PlatformNameForMenus)
+{
+    EXPECT_EQ(dggPlatformName("youtube"), QString("YouTube"));
+    EXPECT_EQ(dggPlatformName("kick"), QString("Kick"));
+    EXPECT_EQ(dggPlatformName("angelthump"), QString("AngelThump"));
+    EXPECT_EQ(dggPlatformName("rumble"), QString("Rumble"));
+    EXPECT_EQ(dggPlatformName(""), QString(""));
+}

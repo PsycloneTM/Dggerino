@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace chatterino {
 
@@ -19,11 +20,27 @@ namespace chatterino {
 /// once, so this folds them together: he is live if any of them is, the
 /// viewers are added up, and the title, game and thumbnail come from the
 /// first live platform that has one.
+/// One live platform: where to find the stream.
+struct DggLiveStream {
+    /// `youtube`, `kick`, ...
+    QString platform;
+
+    /// The video id (`youtube`) or the channel (`kick`), as in the
+    /// bigscreen link
+    QString id;
+
+    bool operator==(const DggLiveStream &other) const = default;
+};
+
 struct DggStreamInfo {
     bool isLive = false;
 
     /// Names of the platforms that are live (`youtube`, `kick`), sorted.
     QStringList platforms;
+
+    /// The live platforms with their ids, in the order of `platforms`. A
+    /// platform that didn't say its id is only in `platforms`.
+    std::vector<DggLiveStream> streams;
 
     QString title;
     QString game;

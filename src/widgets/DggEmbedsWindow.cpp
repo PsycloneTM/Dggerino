@@ -62,36 +62,6 @@ constexpr qint64 THUMBNAIL_MAX_AGE_MS = 5LL * 60 * 1000;
 /// Thumbnails are scaled down to this width for the tooltip
 constexpr int THUMBNAIL_WIDTH = 320;
 
-/// The link of the stream on its own site, for the platforms chat-gui makes
-/// embeds of (see its HashLinkConverter). Nullopt for anything else. The id
-/// comes from the server, so it is escaped.
-std::optional<QUrl> platformUrl(const QString &platform, const QString &id)
-{
-    const auto encoded = QString::fromUtf8(QUrl::toPercentEncoding(id));
-
-    if (platform == u"twitch"_s)
-    {
-        return QUrl(u"https://www.twitch.tv/"_s + encoded);
-    }
-    if (platform == u"kick"_s)
-    {
-        return QUrl(u"https://kick.com/"_s + encoded);
-    }
-    if (platform == u"angelthump"_s)
-    {
-        return QUrl(u"https://angelthump.com/"_s + encoded);
-    }
-    if (platform == u"youtube"_s)
-    {
-        return QUrl(u"https://www.youtube.com/watch?v="_s + encoded);
-    }
-    if (platform == u"rumble"_s)
-    {
-        return QUrl(u"https://rumble.com/embed/"_s + encoded + u'/');
-    }
-    return std::nullopt;
-}
-
 void openLink(const QUrl &url)
 {
     if (getSettings()->openLinksIncognito && supportsIncognitoLinks())
@@ -608,7 +578,7 @@ void DggEmbedsWindow::showContextMenu(QPoint position)
     }
 
     const auto bigscreen = dggBigscreenUrl(platform, id);
-    const auto original = platformUrl(platform, id);
+    const auto original = dggPlatformUrl(platform, id);
 
     auto *menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);

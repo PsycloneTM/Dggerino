@@ -68,6 +68,14 @@ QUrl dggChatPageUrl();
 QUrl dggUserInfoUrl(const QString &nick);
 QUrl dggProfileUrl(const QString &nick);
 QUrl dggBigscreenUrl(const QString &platform, const QString &id);
+
+/// The link of the stream on its own site, for the platforms chat-gui makes
+/// embeds of (see its HashLinkConverter). Nullopt for anything else. The id
+/// comes from the server, so it is escaped.
+std::optional<QUrl> dggPlatformUrl(const QString &platform, const QString &id);
+
+/// `youtube` as `YouTube`, for menus. Unknown platforms are capitalized.
+QString dggPlatformName(const QString &platform);
 QUrl dggLogsUrl(const QString &nick);
 
 /// `[text](url)` for a markdown label, made safe for text and an address that

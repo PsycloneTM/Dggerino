@@ -15,6 +15,7 @@
 #include "controllers/hotkeys/HotkeyController.hpp"
 #include "controllers/notifications/NotificationController.hpp"
 #include "providers/dgg/DggChannel.hpp"
+#include "providers/dgg/DggMessage.hpp"
 #include "providers/kick/KickChannel.hpp"
 #include "providers/twitch/api/Helix.hpp"
 #include "providers/twitch/TwitchAccount.hpp"
@@ -26,8 +27,10 @@
 #include "singletons/WindowManager.hpp"
 #include "util/FormatTime.hpp"
 #include "util/Helpers.hpp"
+#include "util/IncognitoBrowser.hpp"
 #include "util/LayoutHelper.hpp"
 #include "util/MultiChannel.hpp"
+#include "util/StreamLink.hpp"
 #include "widgets/buttons/DrawnButton.hpp"
 #include "widgets/buttons/LabelButton.hpp"
 #include "widgets/buttons/SvgButton.hpp"
@@ -42,6 +45,7 @@
 #include "widgets/Window.hpp"
 
 #include <QBuffer>
+#include <QDesktopServices>
 #include <QDrag>
 #include <QHBoxLayout>
 #include <QImage>
@@ -51,6 +55,7 @@
 #include <QPainter>
 
 #include <cmath>
+#include <functional>
 
 using namespace Qt::StringLiterals;
 
@@ -331,6 +336,119 @@ TwitchChannel::StreamStatus toTwitchStreamStatus(
         .uptime = data.uptime,
         .streamType = QStringLiteral("live"),
     };
+}
+
+void openDggLink(const QUrl &url)
+{
+    if (getSettings()->openLinksIncognito && supportsIncognitoLinks())
+    {
+        openLinkIncognito(url.toString(QUrl::FullyEncoded));
+    }
+    else
+    {
+        QDesktopServices::openUrl(url);
+    }
+}
+
+/// Adds one entry that opens the live stream, for each of the three ways to
+/// watch it. What the broadcast is live on is what the site said last
+/// (DggStreamInfo::streams), and it is mostly YouTube and Kick:
+/// - live on one platform: one entry, with the platform in its name
+/// - live on several: a submenu with one entry per platform
+/// - not live: `fallback` if there is one (the bigscreen page works without a
+///   stream), otherwise a disabled entry
+void addDggStreamAction(
+    QMenu *menu, const QString &title, const DggStreamInfo &info,
+    const std::function<void(const DggLiveStream &)> &open,
+    const std::function<bool(const DggLiveStream &)> &canOpen,
+    const std::function<void()> &fallback = {})
+{
+    std::vector<DggLiveStream> streams;
+    for (const auto &stream : info.streams)
+    {
+        if (canOpen(stream))
+        {
+            streams.push_back(stream);
+        }
+    }
+
+    if (streams.empty())
+    {
+        auto *action = menu->addAction(title, menu, [fallback] {
+            fallback();
+        });
+        action->setEnabled(static_cast<bool>(fallback));
+        return;
+    }
+
+    if (streams.size() == 1)
+    {
+        menu->addAction(
+            u"%1 (%2)"_s.arg(title, dggPlatformName(streams.front().platform)),
+            menu, [open, stream = streams.front()] {
+                open(stream);
+            });
+        return;
+    }
+
+    auto *submenu = menu->addMenu(title);
+    for (const auto &stream : streams)
+    {
+        submenu->addAction(dggPlatformName(stream.platform), submenu,
+                           [open, stream] {
+                               open(stream);
+                           });
+    }
+}
+
+/// "Open bigscreen", "Open native stream" and "Open in Streamlink" for
+/// the platforms destiny is live on.
+void addDggStreamActions(QMenu *menu, const DggStreamInfo &info)
+{
+    // The bigscreen shows the streams the site knows by their platform and
+    // id (what the embeds bar links to), whatever platform that is
+    addDggStreamAction(
+        menu, u"Open bigscreen"_s, info,
+        [](const DggLiveStream &stream) {
+            openDggLink(dggBigscreenUrl(stream.platform, stream.id));
+        },
+        [](const DggLiveStream & /*stream*/) {
+            return true;
+        },
+        [] {
+            // offline: the page still has the embeds bar and the chat
+            openDggLink(dggSiteUrl(u"/bigscreen"_s));
+        });
+
+    // The stream on its own site, without the bigscreen around it
+    const auto hasNativePage = [](const DggLiveStream &stream) {
+        return dggPlatformUrl(stream.platform, stream.id).has_value();
+    };
+    addDggStreamAction(
+        menu, u"Open native stream"_s, info,
+        [](const DggLiveStream &stream) {
+            if (auto url = dggPlatformUrl(stream.platform, stream.id))
+            {
+                openDggLink(*url);
+            }
+        },
+        hasNativePage);
+
+    // Streamlink is given the address of the stream itself. It can't play the
+    // bigscreen page, and Rumble's embed address isn't one of its streams
+    addDggStreamAction(
+        menu, u"Open in Streamlink"_s, info,
+        [](const DggLiveStream &stream) {
+            if (auto url = dggPlatformUrl(stream.platform, stream.id))
+            {
+                openStreamlinkForChannelOrUrl(
+                    url->toString(QUrl::FullyEncoded));
+            }
+        },
+        [](const DggLiveStream &stream) {
+            return stream.platform != u"rumble"_s &&
+                   dggPlatformUrl(stream.platform, stream.id).has_value();
+        });
 }
 
 TwitchChannel::StreamStatus toTwitchStreamStatus(const DggStreamInfo &info)
@@ -626,6 +744,11 @@ std::unique_ptr<QMenu> SplitHeader::createMainMenu()
 
     if (selected && selected->isDggChannel())
     {
+        if (auto *dggChannel = dynamic_cast<DggChannel *>(selected.get()))
+        {
+            addDggStreamActions(menu.get(), dggChannel->streamInfo());
+        }
+
         // destiny.gg has no Twitch follows: the embeds take the place of the
         // "Followed channels"
         menu->addAction("DGG embeds", this, [this] {
