@@ -1402,6 +1402,14 @@ std::pair<MessagePtrMut, HighlightAlert> DggMessageBuilder::makeEventMessage(
     const bool hasContent = !event.text.isEmpty();
     const EventHeader header{.hasContent = hasContent};
 
+    // A spotlighted message gets a header like a broadcast: "Spotlighted" on
+    // its own line (shown while "Show announcement header" is on), then the
+    // message. The others have the header of Twitch's sub notices.
+    const bool announced =
+        hasContent && event.kind == DggEvent::Kind::Spotlight;
+    const auto headerFlag = announced ? MessageElementFlag::AnnouncementHeader
+                                      : MessageElementFlag::SubscriptionHeader;
+
     DggMessageBuilder builder(channel);
     builder->timestamp = time;
     builder->channelName = channel->getName();
@@ -1436,9 +1444,10 @@ std::pair<MessagePtrMut, HighlightAlert> DggMessageBuilder::makeEventMessage(
     {
         builder
             .emplace<TimestampElement>(
-                time.time(),
-                MessageElementFlags{MessageElementFlag::HeaderTimestamp,
-                                    MessageElementFlag::SubscriptionHeader})
+                time.time(), MessageElementFlags{
+                                 MessageElementFlag::HeaderTimestamp,
+                                 headerFlag,
+                             })
             ->exhaustiveFlags = true;
     }
     else
@@ -1447,7 +1456,10 @@ std::pair<MessagePtrMut, HighlightAlert> DggMessageBuilder::makeEventMessage(
     }
 
     QStringList shown;
-    shown << appendEventName(builder, event.user, assets, header);
+    if (!announced)
+    {
+        shown << appendEventName(builder, event.user, assets, header);
+    }
 
     switch (event.kind)
     {
@@ -1498,6 +1510,23 @@ std::pair<MessagePtrMut, HighlightAlert> DggMessageBuilder::makeEventMessage(
                 header);
             break;
         case DggEvent::Kind::Spotlight:
+            if (announced)
+            {
+                builder
+                    .emplace<TextElement>(
+                        "Spotlighted",
+                        MessageElementFlags{
+                            MessageElementFlag::Text,
+                            MessageElementFlag::AnnouncementHeader,
+                        },
+                        MessageColor::System, FontStyle::ChatMediumBold)
+                    ->exhaustiveFlags = true;
+                // Only for the search: who it was and who spotlighted it
+                shown << displayedNick(event.user.nick)
+                      << QStringLiteral("spotlighted by")
+                      << event.spotlightedBy;
+                break;
+            }
             shown << appendEventWords(builder, QStringLiteral("spotlighted by"),
                                       header);
             shown << appendEventWords(builder, event.spotlightedBy, header);
@@ -1510,10 +1539,7 @@ std::pair<MessagePtrMut, HighlightAlert> DggMessageBuilder::makeEventMessage(
     if (hasContent)
     {
         // The header is its own line above the message, like on Twitch
-        builder
-            .emplace<LinebreakElement>(MessageElementFlags{
-                MessageElementFlag::SubscriptionHeader,
-            })
+        builder.emplace<LinebreakElement>(MessageElementFlags{headerFlag})
             ->exhaustiveFlags = true;
 
         const QString text =

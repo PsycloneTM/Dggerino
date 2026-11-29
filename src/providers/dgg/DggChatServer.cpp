@@ -1207,7 +1207,6 @@ void DggChatServer::onSiteEvent(const FrameContext &ctx)
 void DggChatServer::onPin(const FrameContext &ctx)
 {
     auto &chan = ctx.chan;
-    const auto &frame = ctx.frame;
 
     const auto pin = parseDggPin(ctx.obj, ctx.nowMs);
     const auto &current = chan.pinnedMessage();
@@ -1217,19 +1216,8 @@ void DggChatServer::onPin(const FrameContext &ctx)
         {
             return;
         }
+        // The banner just goes away: removing a pin gets no line in chat
         chan.setPinnedMessage(std::nullopt);
-        if (!frame.backlog)
-        {
-            this->endCombo(chan);
-            chan.addMessage(DggMessageBuilder::makeSystemLine(
-                                &chan, QDateTime::currentDateTime(),
-                                pin.user.nick.isEmpty()
-                                    ? u"The pinned message was removed."_s
-                                    : u"%1 removed the pinned message."_s.arg(
-                                          pin.user.nick),
-                                false, false),
-                            MessageContext::Original);
-        }
         return;
     }
 
@@ -1238,8 +1226,8 @@ void DggChatServer::onPin(const FrameContext &ctx)
         // The same pin again
         return;
     }
-    // A pin only fills the banner under the header: it gets no line in chat
-    // (removing one still does, see above)
+    // A pin only fills the banner under the header: it gets no line in chat,
+    // and neither does its removal
     chan.setPinnedMessage(pin);
 }
 
