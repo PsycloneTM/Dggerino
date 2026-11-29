@@ -401,14 +401,14 @@ void addDggStreamAction(
     }
 }
 
-/// "Open bigscreen", "Open native stream" and "Open in Streamlink" for
-/// the platforms destiny is live on.
+/// "Open bigscreen in browser", "Open stream in browser" and "Open in
+/// Streamlink" for the platforms destiny is live on.
 void addDggStreamActions(QMenu *menu, const DggStreamInfo &info)
 {
     // The bigscreen shows the streams the site knows by their platform and
     // id (what the embeds bar links to), whatever platform that is
     addDggStreamAction(
-        menu, u"Open bigscreen"_s, info,
+        menu, u"Open bigscreen in browser"_s, info,
         [](const DggLiveStream &stream) {
             openDggLink(dggBigscreenUrl(stream.platform, stream.id));
         },
@@ -425,7 +425,7 @@ void addDggStreamActions(QMenu *menu, const DggStreamInfo &info)
         return dggPlatformUrl(stream.platform, stream.id).has_value();
     };
     addDggStreamAction(
-        menu, u"Open native stream"_s, info,
+        menu, u"Open stream in browser"_s, info,
         [](const DggLiveStream &stream) {
             if (auto url = dggPlatformUrl(stream.platform, stream.id))
             {

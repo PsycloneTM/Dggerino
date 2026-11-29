@@ -590,7 +590,7 @@ void DggEmbedsWindow::showContextMenu(QPoint position)
     });
     if (original)
     {
-        menu->addAction("Open &stream page", this, [url = *original] {
+        menu->addAction("Open &stream in browser", this, [url = *original] {
             openLink(url);
         });
     }
