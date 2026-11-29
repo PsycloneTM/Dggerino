@@ -782,6 +782,8 @@ set(SOURCE_FILES
         widgets/BaseWindow.hpp
         widgets/ChatterListWidget.cpp
         widgets/ChatterListWidget.hpp
+        widgets/DggEmbedsWindow.cpp
+        widgets/DggEmbedsWindow.hpp
         widgets/DggViewerListWidget.cpp
         widgets/DggViewerListWidget.hpp
         widgets/FollowedChannelsWindow.cpp

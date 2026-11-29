@@ -10,6 +10,8 @@
 #include <pajlada/signals/signal.hpp>
 #include <pajlada/signals/signalholder.hpp>
 
+#include <memory>
+
 namespace chatterino {
 
 class PixmapButton;
@@ -18,6 +20,7 @@ class Theme;
 class UpdateDialog;
 class SplitNotebook;
 class Channel;
+class DggChannel;
 
 /**
  * @exposeenum c2.WindowType
@@ -34,6 +37,7 @@ public:
     WindowType getType();
     SplitNotebook &getNotebook();
     void showFollowedChannels();
+    void showDggEmbeds(const std::shared_ptr<DggChannel> &channel);
 
     void setPopupID(size_t id);
     std::optional<size_t> popupID() const;

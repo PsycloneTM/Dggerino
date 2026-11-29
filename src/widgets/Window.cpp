@@ -30,6 +30,7 @@
 #include "widgets/dialogs/switcher/QuickSwitcherPopup.hpp"
 #include "widgets/dialogs/UpdateDialog.hpp"
 #include "widgets/dialogs/WelcomeDialog.hpp"
+#include "widgets/DggEmbedsWindow.hpp"
 #include "widgets/FollowedChannelsWindow.hpp"
 #include "widgets/helper/NotebookTab.hpp"
 #include "widgets/Notebook.hpp"
@@ -129,6 +130,29 @@ void Window::showFollowedChannels()
     if (window == nullptr)
     {
         window = new FollowedChannelsWindow(this);
+    }
+    window->show();
+    window->raise();
+    window->activateWindow();
+}
+
+void Window::showDggEmbeds(const std::shared_ptr<DggChannel> &channel)
+{
+    if (channel == nullptr)
+    {
+        return;
+    }
+
+    auto *window = this->findChild<DggEmbedsWindow *>();
+    if (window != nullptr && !window->isFor(channel.get()))
+    {
+        // it lists the embeds of a chat that was closed since
+        window->close();
+        window = nullptr;
+    }
+    if (window == nullptr)
+    {
+        window = new DggEmbedsWindow(channel, this);
     }
     window->show();
     window->raise();

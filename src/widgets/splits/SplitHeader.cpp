@@ -624,16 +624,34 @@ std::unique_ptr<QMenu> SplitHeader::createMainMenu()
         }
     }
 
-    menu->addAction(
-        "Followed channels",
-        h->getDisplaySequence(HotkeyCategory::Window, "openFollowedChannels"),
-        this, [this] {
+    if (selected && selected->isDggChannel())
+    {
+        // destiny.gg has no follows: the list of what chat watches takes the
+        // place of the Twitch "Followed channels"
+        menu->addAction("DGG embeds", this, [this] {
             auto *window = dynamic_cast<Window *>(this->window());
-            if (window != nullptr)
+            auto channel = std::dynamic_pointer_cast<DggChannel>(
+                this->split_->getSelectedChannel());
+            if (window != nullptr && channel != nullptr)
             {
-                window->showFollowedChannels();
+                window->showDggEmbeds(channel);
             }
         });
+    }
+    else
+    {
+        menu->addAction(
+            "Followed channels",
+            h->getDisplaySequence(HotkeyCategory::Window,
+                                  "openFollowedChannels"),
+            this, [this] {
+                auto *window = dynamic_cast<Window *>(this->window());
+                if (window != nullptr)
+                {
+                    window->showFollowedChannels();
+                }
+            });
+    }
     menu->addSeparator();
 
     if (twitchChannel)
