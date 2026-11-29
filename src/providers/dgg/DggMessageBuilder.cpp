@@ -1443,11 +1443,11 @@ std::pair<MessagePtrMut, HighlightAlert> DggMessageBuilder::makeEventMessage(
     if (hasContent)
     {
         builder
-            .emplace<TimestampElement>(
-                time.time(), MessageElementFlags{
-                                 MessageElementFlag::HeaderTimestamp,
-                                 headerFlag,
-                             })
+            .emplace<TimestampElement>(time.time(),
+                                       MessageElementFlags{
+                                           MessageElementFlag::HeaderTimestamp,
+                                           headerFlag,
+                                       })
             ->exhaustiveFlags = true;
     }
     else
