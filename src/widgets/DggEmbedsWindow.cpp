@@ -556,9 +556,9 @@ void DggEmbedsWindow::showContextMenu(QPoint position)
         }
         if (watchers.size() > PROFILE_ENTRIES)
         {
-            profiles->addAction(
-                    u"+%1 more in the tooltip"_s.arg(watchers.size() -
-                                                     PROFILE_ENTRIES))
+            profiles
+                ->addAction(u"+%1 more in the tooltip"_s.arg(watchers.size() -
+                                                             PROFILE_ENTRIES))
                 ->setEnabled(false);
         }
     }
