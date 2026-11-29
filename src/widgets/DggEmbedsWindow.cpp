@@ -475,9 +475,9 @@ void DggEmbedsWindow::loadThumbnail(const QString &url)
         .caller(this)
         .followRedirects(true)
         .onSuccess([this, url](const auto &result) {
-            this->thumbnails_.insert(
-                url, {encodeThumbnail(result.getData()),
-                      QDateTime::currentMSecsSinceEpoch()});
+            this->thumbnails_.insert(url,
+                                     {encodeThumbnail(result.getData()),
+                                      QDateTime::currentMSecsSinceEpoch()});
             this->applyThumbnail(url);
         })
         .onError([this, url](const auto & /*result*/) {

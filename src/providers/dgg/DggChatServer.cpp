@@ -304,12 +304,11 @@ DggLiveSocket &DggChatServer::liveSocket()
     if (!this->liveSocket_)
     {
         this->liveSocket_ = std::make_unique<DggLiveSocket>();
-        this->liveStreamInfoConnection_ =
-            pajlada::Signals::ScopedConnection(
-                this->liveSocket_->streamInfoReceived.connect(
-                    [this](const DggStreamInfo &info) {
-                        this->onLiveStreamInfo(info);
-                    }));
+        this->liveStreamInfoConnection_ = pajlada::Signals::ScopedConnection(
+            this->liveSocket_->streamInfoReceived.connect(
+                [this](const DggStreamInfo &info) {
+                    this->onLiveStreamInfo(info);
+                }));
     }
     return *this->liveSocket_;
 }

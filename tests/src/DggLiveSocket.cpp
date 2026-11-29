@@ -13,6 +13,12 @@ QJsonObject json(const char *text)
     return QJsonDocument::fromJson(text).object();
 }
 
+// A frame of the live socket that is not the list of embeds
+const char *STREAM_INFO_FRAME = R"({
+  "type": "dggApi:streamInfo",
+  "data": {"streams": {}}
+})";
+
 }  // namespace
 
 TEST(DggLiveSocket, ParsesTheEmbedsList)
@@ -58,10 +64,7 @@ TEST(DggLiveSocket, AnEmptyListIsARealAnswer)
 
 TEST(DggLiveSocket, OtherFramesAreIgnored)
 {
-    EXPECT_FALSE(parseDggLiveEmbeds(json(
-                                         R"({"type": "dggApi:streamInfo",
-                                             "data": {"streams": {}}})"))
-                     .has_value());
+    EXPECT_FALSE(parseDggLiveEmbeds(json(STREAM_INFO_FRAME)).has_value());
     EXPECT_FALSE(
         parseDggLiveEmbeds(json(R"({"type": "dggApi:embeds", "data": {}})"))
             .has_value());
