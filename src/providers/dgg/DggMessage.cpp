@@ -259,8 +259,7 @@ std::optional<QUrl> dggPlatformUrl(const QString &platform, const QString &id)
     return std::nullopt;
 }
 
-std::optional<QUrl> dggStreamlinkUrl(const QString &platform,
-                                     const QString &id)
+std::optional<QUrl> dggStreamlinkUrl(const QString &platform, const QString &id)
 {
     if (platform == u"rumble"_s)
     {
