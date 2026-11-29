@@ -640,17 +640,17 @@ std::unique_ptr<QMenu> SplitHeader::createMainMenu()
     }
     else
     {
-        menu->addAction(
-            "Followed channels",
-            h->getDisplaySequence(HotkeyCategory::Window,
-                                  "openFollowedChannels"),
-            this, [this] {
-                auto *window = dynamic_cast<Window *>(this->window());
-                if (window != nullptr)
-                {
-                    window->showFollowedChannels();
-                }
-            });
+        menu->addAction("Followed channels",
+                        h->getDisplaySequence(HotkeyCategory::Window,
+                                              "openFollowedChannels"),
+                        this, [this] {
+                            auto *window =
+                                dynamic_cast<Window *>(this->window());
+                            if (window != nullptr)
+                            {
+                                window->showFollowedChannels();
+                            }
+                        });
     }
     menu->addSeparator();
 
