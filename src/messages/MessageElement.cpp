@@ -1357,8 +1357,9 @@ std::unique_ptr<MessageElement> LinkElement::clone() const
 MentionElement::MentionElement(const QString &displayName, QString loginName_,
                                const MessageColor &fallbackColor_,
                                const MessageColor &userColor_,
-                               MessageElementFlags messageFlags)
-    : TextElement(displayName, messageFlags)
+                               MessageElementFlags messageFlags,
+                               FontStyle style)
+    : TextElement(displayName, messageFlags, MessageColor::Text, style)
     , fallbackColor_(fallbackColor_)
     , userColor_(userColor_)
     , userLoginName_(std::move(loginName_))

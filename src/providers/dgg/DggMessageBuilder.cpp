@@ -168,7 +168,7 @@ std::optional<NickWord> asNickWord(QStringView word, const DggChannel *channel)
 /// (their flair colour, or the scrolling rainbow), if the user is known.
 void appendPlainWord(DggMessageBuilder &builder, QStringView word,
                      bool greentext, const DggChannel *channel,
-                     const DggAssets &assets)
+                     const DggAssets &assets, FontStyle style)
 {
     const MessageColor textColor =
         greentext ? MessageColor(GREENTEXT_COLOR) : MessageColor::Text;
@@ -211,39 +211,41 @@ void appendPlainWord(DggMessageBuilder &builder, QStringView word,
                 }
             }
             auto *element = builder.emplace<MentionElement>(
-                text, nickWord->nick, textColor, userColor, flags);
+                text, nickWord->nick, textColor, userColor, flags, style);
             if (!trailing.isEmpty())
             {
                 // the punctuation sits right behind the name
                 element->setTrailingSpace(false);
                 builder.emplace<TextElement>(trailing, MessageElementFlag::Text,
-                                             textColor);
+                                             textColor, style);
             }
             return;
         }
     }
 
-    if (!greentext)
+    if (!greentext && style == FontStyle::ChatMedium)
     {
         builder.addWordFromUserMessage(word);
         return;
     }
 
-    // addWordFromUserMessage() always uses the default text colour, so
-    // greentext words are emitted here. Links keep their link colour.
+    // addWordFromUserMessage() always uses the default text colour and font,
+    // so greentext and /me words are emitted here. Links keep their link
+    // colour (and font).
     if (auto link = linkparser::parse(word))
     {
         builder.addLink(*link, word);
         return;
     }
     builder.emplace<TextElement>(word.toString(), MessageElementFlag::Text,
-                                 textColor);
+                                 textColor, style);
 }
 
 void appendWord(DggMessageBuilder &builder, QStringView word,
                 const DggUser &user, const DggEmoteContext &emoteContext,
                 bool greentext, const DggAssets &assets,
-                const DggChannel *channel)
+                const DggChannel *channel,
+                FontStyle style = FontStyle::ChatMedium)
 {
     const MessageColor textColor =
         greentext ? MessageColor(GREENTEXT_COLOR) : MessageColor::Text;
@@ -260,7 +262,7 @@ void appendWord(DggMessageBuilder &builder, QStringView word,
     // Twitch and Kick. A link is left whole: emoji inside a URL are part of it.
     if (linkparser::parse(word))
     {
-        appendPlainWord(builder, word, greentext, channel, assets);
+        appendPlainWord(builder, word, greentext, channel, assets, style);
         return;
     }
     for (const auto &item : getApp()->getEmotes()->getEmojis()->parse(word))
@@ -272,7 +274,7 @@ void appendWord(DggMessageBuilder &builder, QStringView word,
                        },
                        [&](QStringView text) {
                            appendPlainWord(builder, text, greentext, channel,
-                                           assets);
+                                           assets, style);
                        },
                    },
                    item);
@@ -965,6 +967,9 @@ MessagePtrMut DggMessageBuilder::makeChatMessage(DggChannel *channel,
     // to them
     auto emoteContext = assets.emoteContextFor(msg.user, msg.isAction, backlog);
     emoteContext.greentext = msg.greentext;
+    // chat-gui italicizes the text of a /me line, not the name (`.msg-me`)
+    const auto bodyStyle =
+        msg.isAction ? FontStyle::ChatMediumItalic : FontStyle::ChatMedium;
 
     const QString simplified = msg.text.simplified();
     const QStringList words = simplified.split(QChar(u' '), Qt::SkipEmptyParts);
@@ -984,7 +989,7 @@ MessagePtrMut DggMessageBuilder::makeChatMessage(DggChannel *channel,
         emoteContext.elementIndex =
             elements.indexOfWord[static_cast<size_t>(i)];
         appendWord(builder, word, msg.user, emoteContext, msg.greentext, assets,
-                   channel);
+                   channel, bodyStyle);
     }
 
     builder->messageText = messageText;
