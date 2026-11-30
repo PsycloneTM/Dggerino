@@ -173,6 +173,18 @@ void appendPlainWord(DggMessageBuilder &builder, QStringView word,
     const MessageColor textColor =
         greentext ? MessageColor(GREENTEXT_COLOR) : MessageColor::Text;
 
+    // A bigscreen hash (`#youtube/<id>`) is a link to that stream on the
+    // bigscreen, like the embed button chat-gui puts next to it
+    if (const auto hashUrl = dggHashLinkUrl(word.toString()))
+    {
+        auto *element = builder.emplace<TextElement>(
+            word.toString(), MessageElementFlag::Text, MessageColor::Link,
+            style);
+        element->setLink(
+            Link(Link::Url, hashUrl->toString(QUrl::FullyEncoded)));
+        return;
+    }
+
     // A name that can be clicked: it opens the user card
     if (!linkparser::parse(word))
     {

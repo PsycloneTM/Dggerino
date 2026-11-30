@@ -69,6 +69,11 @@ QUrl dggUserInfoUrl(const QString &nick);
 QUrl dggProfileUrl(const QString &nick);
 QUrl dggBigscreenUrl(const QString &platform, const QString &id);
 
+/// The bigscreen page for a hash word as chat-gui links it (`#youtube/<id>`,
+/// `#kick/<name>`, ...): the site's bigscreen with the word as its fragment.
+/// Nullopt for anything else.
+std::optional<QUrl> dggHashLinkUrl(const QString &word);
+
 /// The link of the stream on its own site, for the platforms chat-gui makes
 /// embeds of (see its HashLinkConverter). Nullopt for anything else. The id
 /// comes from the server, so it is escaped.

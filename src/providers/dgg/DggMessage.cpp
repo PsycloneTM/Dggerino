@@ -232,6 +232,23 @@ QUrl dggBigscreenUrl(const QString &platform, const QString &id)
     return url;
 }
 
+std::optional<QUrl> dggHashLinkUrl(const QString &word)
+{
+    // The forms chat-gui makes for the bigscreen. The fragment is never sent
+    // to the server, but the characters are kept to the ones those forms use.
+    static const QRegularExpression hashLink(QStringLiteral(
+        R"(^#(?:twitch-clip|twitch-vod|twitch|youtube|rumble|angelthump|)"
+        R"(kick-vod|kick)/[A-Za-z0-9_\-/?=&.]+$)"));
+    if (!hashLink.match(word).hasMatch())
+    {
+        return std::nullopt;
+    }
+
+    auto url = dggSiteUrl(u"/bigscreen"_s);
+    url.setFragment(word.mid(1));
+    return url;
+}
+
 std::optional<QUrl> dggPlatformUrl(const QString &platform, const QString &id)
 {
     const auto encoded = QString::fromUtf8(QUrl::toPercentEncoding(id));

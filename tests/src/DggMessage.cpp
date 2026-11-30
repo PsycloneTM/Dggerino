@@ -801,3 +801,31 @@ TEST(DggMessage, StreamlinkUrlIsTheStreamPageExceptWhereItCantPlayIt)
     EXPECT_FALSE(dggStreamlinkUrl("rumble", "v1abc").has_value());
     EXPECT_FALSE(dggStreamlinkUrl("facebook", "x").has_value());
 }
+
+TEST(DggMessage, HashWordsOpenTheBigscreen)
+{
+    const auto youtube = dggHashLinkUrl(u"#youtube/dQw4w9WgXcQ?t=42"_s);
+    ASSERT_TRUE(youtube.has_value());
+    EXPECT_EQ(youtube->path(), u"/bigscreen"_s);
+    EXPECT_EQ(youtube->fragment(), u"youtube/dQw4w9WgXcQ?t=42"_s);
+
+    const auto kick = dggHashLinkUrl(u"#kick/destiny"_s);
+    ASSERT_TRUE(kick.has_value());
+    EXPECT_EQ(kick->fragment(), u"kick/destiny"_s);
+
+    EXPECT_TRUE(dggHashLinkUrl(u"#kick-vod/a/b"_s).has_value());
+    EXPECT_TRUE(dggHashLinkUrl(u"#twitch-clip/abc"_s).has_value());
+}
+
+TEST(DggMessage, OtherWordsAreNotHashLinks)
+{
+    // no platform, no id, an unknown platform, or no hash
+    EXPECT_FALSE(dggHashLinkUrl(u"#youtube"_s).has_value());
+    EXPECT_FALSE(dggHashLinkUrl(u"#youtube/"_s).has_value());
+    EXPECT_FALSE(dggHashLinkUrl(u"#facebook/x"_s).has_value());
+    EXPECT_FALSE(dggHashLinkUrl(u"youtube/x"_s).has_value());
+    // a character that could end or change the address
+    EXPECT_FALSE(dggHashLinkUrl(u"#kick/a)b"_s).has_value());
+    EXPECT_FALSE(dggHashLinkUrl(u"#kick/a#b"_s).has_value());
+    EXPECT_FALSE(dggHashLinkUrl(u"#kick/a\\b"_s).has_value());
+}
