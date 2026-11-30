@@ -47,6 +47,10 @@ option(CHATTERINO_SANITIZER_SUPPORT "Attempt to enable Sanitizer support on the 
 mark_as_advanced(CHATTERINO_SANITIZER_SUPPORT)
 add_feature_info("Chatterino code sanitizer support" CHATTERINO_SANITIZER_SUPPORT "")
 
+# Make sure docs/plugins-meta.lua is generated at build time
+option(FORCE_LUA_DEFINITIONS_GENERATION "Make sure docs/plugins-meta.lua is generated at build time" OFF)
+option(SKIP_LUA_DEFINITIONS_GENERATION "Skip docs/plugin-meta.lua generation" OFF)
+
 # Off by default: the update check asks 7TV's server and would offer 7TV's
 # Chatterino, not Dggerino. Build with -DCHATTERINO_UPDATER=ON to get it back.
 option(CHATTERINO_UPDATER "Enable update checks" OFF)

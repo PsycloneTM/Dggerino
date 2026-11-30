@@ -1,2 +1,5 @@
 # Normalize line endings to LF for files that Git detects as text
 *   text=auto
+
+# Dggerino-owned files
+src/messages/SpriteSheet.hpp merge=keep-dgg
