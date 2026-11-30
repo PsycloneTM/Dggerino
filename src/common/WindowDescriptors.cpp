@@ -257,7 +257,7 @@ void SplitDescriptor::setChannel(const IndirectChannel &chan)
     {
         case Channel::Type::Twitch:
         case Channel::Type::Misc:
-	case Channel::Type::Dgg:
+        case Channel::Type::Dgg:
             this->channelName_ = chan.get()->getName();
             break;
 
