@@ -499,12 +499,14 @@ class MentionElement : public TextElement
 public:
     static constexpr std::string_view TYPE = "mention";
 
-    explicit MentionElement(
-        const QString &displayName, QString loginName_,
-        const MessageColor &fallbackColor_, const MessageColor &userColor_,
-        MessageElementFlags messageFlags = MessageElementFlags{
-            MessageElementFlag::Text, MessageElementFlag::Mention},
-        FontStyle style = FontStyle::ChatMedium);
+    explicit MentionElement(const QString &displayName, QString loginName_,
+                            const MessageColor &fallbackColor_,
+                            const MessageColor &userColor_,
+                            MessageElementFlags messageFlags =
+                                MessageElementFlags{
+                                    MessageElementFlag::Text,
+                                    MessageElementFlag::Mention},
+                            FontStyle style = FontStyle::ChatMedium);
 
     /// This is intended only for cloning the element.
     explicit MentionElement(TextElement::CloneTag, QStringList words,
