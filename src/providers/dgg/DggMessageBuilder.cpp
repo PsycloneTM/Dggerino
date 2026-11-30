@@ -927,11 +927,15 @@ MessagePtrMut DggMessageBuilder::makeChatMessage(DggChannel *channel,
     {
         usernameText.append(u':');
     }
+    // A whisper has no flair colours: both names are in the text colour, as
+    // they are in Twitch's whispers (only the `->` is in the system colour)
+    const bool plainNames = msg.isWhisper;
     auto *nickElement = builder.emplace<TextElement>(
         usernameText, MessageElementFlag::Username,
-        nickColor ? MessageColor(*nickColor) : MessageColor::Text,
+        nickColor && !plainNames ? MessageColor(*nickColor)
+                                 : MessageColor::Text,
         FontStyle::ChatMediumBold);
-    if (nickStyle.rainbow)
+    if (nickStyle.rainbow && !plainNames)
     {
         nickElement->addFlags(MessageElementFlag::DggRainbowUsername);
     }
@@ -952,26 +956,17 @@ MessagePtrMut DggMessageBuilder::makeChatMessage(DggChannel *channel,
         {
             const auto account = getApp()->getAccounts()->dgg.current();
             otherNick =
-                account->isAnonymous() ? QString{} : account->username();
+                account->isAnonymous() ? QString{} : account->displayName();
         }
         else
         {
             otherNick = msg.whisperTarget;
         }
 
-        // the other one's name in their flair colour if it is known
-        MessageColor otherColor = MessageColor::System;
-        if (const auto other = channel->findUser(otherNick))
-        {
-            if (const auto color = assets.nickStyleFor(*other).color)
-            {
-                otherColor = MessageColor(*color);
-            }
-        }
         builder
             .emplace<TextElement>(displayedNick(otherNick) + u':',
-                                  MessageElementFlag::Username, otherColor,
-                                  FontStyle::ChatMediumBold)
+                                  MessageElementFlag::Username,
+                                  MessageColor::Text, FontStyle::ChatMediumBold)
             ->setLink(Link(Link::UserInfo, otherNick));
     }
 

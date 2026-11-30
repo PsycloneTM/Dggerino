@@ -28,7 +28,8 @@ std::optional<DggAccountData> DggAccountData::loadRaw(const std::string &key)
 void DggAccountData::save() const
 {
     auto basePath = "/dggAccounts/uid" + std::to_string(this->userID);
-    QStringSetting::set(basePath + "/username", this->username.toLower());
+    // as spelled; the account makes the lower case key of it
+    QStringSetting::set(basePath + "/username", this->username);
     UInt64Setting::set(basePath + "/userID", this->userID);
     QStringSetting::set(basePath + "/loginKey", this->loginKey);
     std::ignore = getSettings()->requestSave();
@@ -37,6 +38,7 @@ void DggAccountData::save() const
 DggAccount::DggAccount(const DggAccountData &args)
     : Account(ProviderId::Dgg)
     , username_(args.username.toLower())
+    , displayName_(args.username.trimmed())
     , userID_(args.userID)
     , loginKey_(args.loginKey)
 {
@@ -47,7 +49,7 @@ DggAccount::~DggAccount() = default;
 void DggAccount::save() const
 {
     DggAccountData{
-        .username = this->username_,
+        .username = this->displayName(),
         .userID = this->userID_,
         .loginKey = this->loginKey_,
     }
@@ -63,6 +65,16 @@ bool DggAccount::update(const DggAccountData &data)
     {
         changed = true;
         this->username_ = data.username.toLower();
+        this->displayName_ = data.username.trimmed();
+    }
+    else if (data.username != data.username.toLower() &&
+             data.username.trimmed() != this->displayName_)
+    {
+        // Only the spelling differs. A name saved in lower case says nothing
+        // about it, so only one with capitals is taken. Not a change of the
+        // account: the chat is not reconnected for it.
+        this->displayName_ = data.username.trimmed();
+        this->save();
     }
     if (this->userID_ != data.userID)
     {
@@ -80,6 +92,21 @@ bool DggAccount::update(const DggAccountData &data)
         this->save();
     }
     return changed;
+}
+
+bool DggAccount::setDisplayName(const QString &name)
+{
+    const auto trimmed = name.trimmed();
+    if (this->isAnonymous() || trimmed.isEmpty() ||
+        trimmed == this->displayName() ||
+        QString::compare(trimmed, this->username_, Qt::CaseInsensitive) != 0)
+    {
+        return false;
+    }
+
+    this->displayName_ = trimmed;
+    this->save();
+    return true;
 }
 
 QString DggAccount::toString() const

@@ -33,7 +33,7 @@ std::vector<QString> DggAccountManager::usernames() const
     std::vector<QString> names;
     for (const auto &acc : this->accounts.raw())
     {
-        names.emplace_back(acc->username());
+        names.emplace_back(acc->displayName());
     }
     return names;
 }
@@ -93,7 +93,9 @@ void DggAccountManager::reloadUsers()
             case AddUserResponse::UserUpdated: {
                 qCDebug(chatterinoDgg)
                     << "Account" << data->username << "updated";
-                if (data->username == this->current()->username())
+                if (QString::compare(data->username,
+                                     this->current()->username(),
+                                     Qt::CaseInsensitive) == 0)
                 {
                     this->currentUserChanged.invoke();
                 }

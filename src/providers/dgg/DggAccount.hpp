@@ -19,6 +19,8 @@ namespace chatterino {
 /// chat socket (as the `authtoken` cookie) and nothing else: it is never sent
 /// to a site URL. Never log it.
 struct DggAccountData {
+    /// The name as the site spells it (`Destiny`). The account compares and
+    /// keys it in lower case, and shows it as it is.
     QString username;
     uint64_t userID = 0;
     QString loginKey;
@@ -48,10 +50,24 @@ public:
         return this->userID_ == 0;
     }
 
+    /// Lower case: for comparing and as the key. Show displayName().
     QString username() const
     {
         return this->username_;
     }
+
+    /// The name as the site spells it, for showing. Accounts saved before this
+    /// was kept only have the lower case one, until the chat connects and the
+    /// site tells the spelling (see setDisplayName()).
+    QString displayName() const
+    {
+        return this->displayName_.isEmpty() ? this->username_
+                                            : this->displayName_;
+    }
+
+    /// Takes the spelling the site uses, if it is the same name in another
+    /// case. Saves it. Returns whether it changed.
+    bool setDisplayName(const QString &name);
     uint64_t userID() const
     {
         return this->userID_;
@@ -63,6 +79,7 @@ public:
 
 private:
     QString username_;
+    QString displayName_;
     uint64_t userID_ = 0;
     QString loginKey_;
 };

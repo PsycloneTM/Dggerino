@@ -536,6 +536,8 @@ void DggChatServer::onMe(const FrameContext &ctx)
     this->endCombo(chan);
     if (this->authenticated_)
     {
+        // the account only knows the name in lower case until now
+        getApp()->getAccounts()->dgg.current()->setDisplayName(nick);
         chan.addSystemMessage(
             u"Connected to destiny.gg chat as %1."_s.arg(nick));
         return;
@@ -570,7 +572,7 @@ void DggChatServer::onAccountChanged()
     this->restartSocket(
         *chan, account->isAnonymous()
                    ? u"Logged out. Reconnecting as Guest..."_s
-                   : u"Reconnecting as %1..."_s.arg(account->username()));
+                   : u"Reconnecting as %1..."_s.arg(account->displayName()));
 }
 
 void DggChatServer::reconnect()
@@ -765,7 +767,10 @@ void DggChatServer::sendWhisper(DggChannel &chan, const QString &rawNick,
     {
         line.user = *me;
     }
-    line.user.nick = account->username();
+    else
+    {
+        line.user.nick = account->displayName();
+    }
     line.rawText = text;
     line.text = text;
     line.timestampMs = QDateTime::currentMSecsSinceEpoch();
@@ -786,7 +791,7 @@ void DggChatServer::fetchMentions(DggChannel &chan, const QString &args)
     const auto account = getApp()->getAccounts()->dgg.current();
     const QString ownNick =
         (account && getApp()->getAccounts()->dgg.isLoggedIn())
-            ? account->username()
+            ? account->displayName()
             : QString{};
 
     const auto parsed = parseDggMentionsArgs(args, ownNick);
