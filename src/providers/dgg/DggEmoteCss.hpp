@@ -2,6 +2,7 @@
 
 #include "messages/SpriteSheet.hpp"
 
+#include <QMargins>
 #include <QSize>
 #include <QString>
 #include <QStringList>
@@ -97,6 +98,12 @@ struct DggEmoteStyle {
     /// Which parts of the image are shown, in which order, and how they are
     /// coloured. Valid (with at least one frame) if `valid`.
     SpriteSheetSpec sprite;
+
+    /// How far the frames of a sprite animation reach beyond the emote's box
+    /// (YEEHAW's box is 54px wider on the left while it rides across, over
+    /// the emote before it). Only set by computeStyle(); resolve() turns it
+    /// into a canvas of the sprite where that can be drawn.
+    QMargins sheetOverhang;
 
     /// `background-size` in pixels, or empty if the stylesheet sets none. The
     /// whole image is drawn at this size (before any frame is cut out of it).

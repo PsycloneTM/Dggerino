@@ -252,6 +252,15 @@ struct SpriteSheetSpec {
     /// overlays are laid out unmirrored and then flipped over the canvas.
     bool canvasMirror = false;
 
+    /// The canvas is cut out of the sheet instead of being laid around a
+    /// frame of the emote's size: every frame is `canvasSize` big, taken
+    /// from the sheet at `offsets[i] - canvasImagePos`, so the part of a
+    /// frame that is wider than the emote (YEEHAW's and PARDNER's
+    /// projectiles flying over the emote next to them) is kept. The rest
+    /// picture is cut to the emote's own box. Not combined with poses or
+    /// overlays.
+    bool canvasFromSheet = false;
+
     /// The emote's box is drawn from several copies of the image (see
     /// SpriteImageLayer), the first being the emote's own background. Each
     /// frame of the (possibly animated) image is drawn into all of them. Not

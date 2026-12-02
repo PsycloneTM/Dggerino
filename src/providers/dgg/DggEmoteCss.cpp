@@ -2195,6 +2195,8 @@ dggcss::anim::FilterFn toAnimFilter(const SpriteColorFilter &filter)
 
 /// A glow reaches this far out of an emote at most (px).
 constexpr int MAX_GLOW_MARGIN = 12;
+/// How far the frames of a sprite animation may reach beyond the emote.
+constexpr double MAX_OVERHANG_PX = 200;
 
 void parseFilters(string_view raw, const Props &props,
                   std::vector<SpriteColorFilter> &out,
@@ -2479,6 +2481,36 @@ double keyframeBoxShift(const std::vector<KeyframeStop> &stops, double percent,
     return std::isfinite(shift)
                ? std::clamp(shift, -MAX_OFFSET_PX, MAX_OFFSET_PX)
                : 0.0;
+}
+
+/// The `width` of the keyframe stop at `percent`, if it has one that is a
+/// length. The frame of a sprite animation can be wider than the emote's own
+/// box (see keyframeBoxShift()); what reaches past that box is kept.
+std::optional<double> keyframeBoxWidth(const std::vector<KeyframeStop> &stops,
+                                       double percent, const Props &props)
+{
+    std::optional<double> width;
+    for (const auto &stop : stops)
+    {
+        if (stop.percent != percent)
+        {
+            continue;
+        }
+        for (const auto &decl : stop.decls)
+        {
+            if (toLower(decl.name) != "width")
+            {
+                continue;
+            }
+            const auto resolved = resolveVars(decl.value, props);
+            width = parseLengthPx(resolved ? *resolved : decl.value);
+        }
+    }
+    if (width && !std::isfinite(*width))
+    {
+        return std::nullopt;
+    }
+    return width;
 }
 
 namespace anim = dggcss::anim;
@@ -2986,6 +3018,26 @@ void bakeAnimations(const Props &props, const Keyframes &keyframes,
                 const auto value = resolveVars(decl.value, props);
                 string text = value ? *value : decl.value;
                 string name = decl.name;
+                if (!canShift && toLower(name) == "background-position")
+                {
+                    // A stop that puts the picture where the emote has it
+                    // already changes nothing, so it is no reason to give
+                    // the animation up. Chatting next to SMASHit has `-288px`
+                    // at both ends of `Chatting-YUMP-*` (and `steps(4)` as
+                    // its timing, which keeps a shift from being used): it is
+                    // only there for the bounce, which is the `transform`.
+                    double dx = 1;
+                    double dy = 1;
+                    if (const auto same = backgroundPositionAsTranslate(
+                            text, props, offset, style.frameSize, sheetSize);
+                        same &&
+                        std::sscanf(same->c_str(), "%lfpx %lfpx", &dx, &dy) ==
+                            2 &&
+                        std::abs(dx) < 0.01 && std::abs(dy) < 0.01)
+                    {
+                        continue;
+                    }
+                }
                 if (const auto lower = toLower(name);
                     lower == "left" || lower == "top")
                 {
@@ -3421,6 +3473,9 @@ DggEmoteStyle computeStyle(const Props &props, const Keyframes &keyframes,
     // where the last keyframe leaves the background (`animation-fill-mode:
     // forwards` keeps it there)
     double endX = x0;
+    // how far the frames reach beyond the emote's box to the left and right
+    double overhangLeft = 0;
+    double overhangRight = 0;
 
     const auto *nameValue = get("animation-name");
     if (nameValue != nullptr && *nameValue != "none")
@@ -3506,12 +3561,23 @@ DggEmoteStyle computeStyle(const Props &props, const Keyframes &keyframes,
                     const double shift = shiftA + (shiftB - shiftA) * k / n;
                     xs.push_back(a + step * k - shift);
                 }
-                if (shiftA != 0.0 || shiftB != 0.0)
+                // The box of a frame can be wider than the emote's own: it
+                // reaches `shift` px to the left (a negative `margin-left`)
+                // and, with its `width`, as far to the right as it is wide.
+                // The part outside of the emote is kept (YEEHAW's and
+                // PARDNER's projectile flies over the emote next to them),
+                // see sheetOverhang.
+                overhangLeft = std::max({0.0, shiftA, shiftB});
+                for (const double percent : {0.0, 100.0})
                 {
-                    notes.push_back(
-                        "animation " + name +
-                        ": a box wider than the emote is cut to the emote's "
-                        "own box");
+                    if (const auto boxW =
+                            keyframeBoxWidth(found->second, percent, props))
+                    {
+                        const double shift = percent == 0.0 ? shiftA : shiftB;
+                        overhangRight = std::max(
+                            overhangRight,
+                            *boxW - *width - std::max(0.0, shift));
+                    }
                 }
 
                 const auto *direction = get("animation-direction");
@@ -3671,6 +3737,16 @@ DggEmoteStyle computeStyle(const Props &props, const Keyframes &keyframes,
         }
         style.sprite.tileX = tileX;
         style.sprite.tileY = tileY;
+    }
+
+    if (xs.size() > 1)
+    {
+        const auto reach = [](double px) {
+            return static_cast<int>(
+                std::lround(std::clamp(px, 0.0, MAX_OVERHANG_PX)));
+        };
+        style.sheetOverhang =
+            QMargins(reach(overhangLeft), 0, reach(overhangRight), 0);
     }
 
     bakeAnimations(props, keyframes, style, sheetSize, notes);
@@ -4884,6 +4960,22 @@ DggEmoteStyle DggEmoteCss::resolve(const QString &emote,
         }
         reach = std::max(reach, dropShadowReach(style.sprite.restPose.filters));
         style.sprite.glowMargin = std::min(reach, MAX_GLOW_MARGIN);
+    }
+    if (style.valid && !style.sheetOverhang.isNull() &&
+        style.sprite.canvasSize.isEmpty() && style.sprite.glowMargin == 0 &&
+        !style.sprite.hasPoses() && !style.sprite.hasOverlays() &&
+        !style.sprite.hasImageLayers() && style.sprite.offsets.size() > 1)
+    {
+        // the frames are wider than the emote (YEEHAW rides across over the
+        // emote before it, PARDNER shoots over the one after it): the part
+        // outside of the emote's box is drawn too, the layout lets it reach
+        // over the neighbours
+        const auto &o = style.sheetOverhang;
+        style.sprite.canvasSize = QSize(
+            style.frameSize.width() + o.left() + o.right(),
+            style.frameSize.height());
+        style.sprite.canvasImagePos = QPoint(o.left(), 0);
+        style.sprite.canvasFromSheet = true;
     }
     return style;
 }

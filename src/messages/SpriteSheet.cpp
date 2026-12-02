@@ -682,7 +682,10 @@ QImage composeFrame(const QImage &frame, const SpriteSheetSpec &spec,
     QImage canvas = transparentImage(canvasSize);
     {
         QPainter painter(&canvas);
-        painter.drawImage(spec.canvasImagePos, frame);
+        // (a frame cut out of the sheet is the canvas already)
+        painter.drawImage(spec.canvasFromSheet ? QPoint(0, 0)
+                                               : spec.canvasImagePos,
+                          frame);
     }
     if (hasOverlays)
     {
@@ -937,6 +940,7 @@ QString SpriteSheetSpec::cacheKey() const
         blob.append(',');
         blob.append(QByteArray::number(this->canvasImagePos.y()));
         blob.append(this->canvasMirror ? 'm' : 'u');
+        blob.append(this->canvasFromSheet ? 's' : 'f');
     }
 
     // Only added when set, so the key of an ordinary (looping) animation
@@ -1363,8 +1367,12 @@ std::vector<SpriteFrame> sliceSpriteSheet(const QImage &sheet,
     out.reserve(count);
     for (size_t i = 0; i < count; i++)
     {
-        QImage frame = copyFrame(source, spec.offsets[i], spec.frameSize,
-                                 spec.tileX, spec.tileY);
+        QImage frame =
+            spec.canvasFromSheet
+                ? copyFrame(source, spec.offsets[i] - spec.canvasImagePos,
+                            spec.canvasSize, spec.tileX, spec.tileY)
+                : copyFrame(source, spec.offsets[i], spec.frameSize,
+                            spec.tileX, spec.tileY);
         if (pad > 0)
         {
             frame = padSpriteFrame(frame, pad);
@@ -1393,6 +1401,17 @@ std::vector<SpriteFrame> sliceSpriteSheet(const QImage &sheet,
     {
         QImage rest = copyFrame(source, spec.restOffset, spec.frameSize,
                                 spec.tileX, spec.tileY);
+        if (spec.canvasFromSheet)
+        {
+            // at rest the box is the emote's own: no overhang
+            QImage canvas(spec.canvasSize, QImage::Format_ARGB32);
+            canvas.fill(Qt::transparent);
+            QPainter painter(&canvas);
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            painter.drawImage(spec.canvasImagePos, rest);
+            painter.end();
+            rest = std::move(canvas);
+        }
         if (pad > 0)
         {
             rest = padSpriteFrame(rest, pad);
