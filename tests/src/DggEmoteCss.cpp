@@ -1955,7 +1955,10 @@ TEST(DggEmoteCss, InvalidTransformOriginInAKeyframeOnlyDropsThatDeclaration)
                                    userContext("someone"), QSize(30, 30));
     ASSERT_TRUE(style.valid);
     ASSERT_TRUE(style.sprite.hasPoses());
-    EXPECT_EQ(totalMs(style), 750);
+    // `0.25s 3` repeats one cycle: it is baked as that one cycle (250 ms) and
+    // played 3 times, not as a 750 ms timeline
+    EXPECT_EQ(totalMs(style), 250);
+    EXPECT_EQ(style.sprite.loopCount, 3);
     bool swings = false;
     for (const auto &pose : style.sprite.poses)
     {
