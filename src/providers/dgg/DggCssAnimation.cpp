@@ -1592,9 +1592,9 @@ bool isIgnorableKeyframeProperty(string_view name)
 /// A browser drops the declaration, and the rest of the keyframes still play.
 bool isInvalidOrigin(string_view value)
 {
-    static const char *const UNITS[] = {"px", "%", "em", "rem", "ex", "ch",
+    static const char *const UNITS[] = {"px", "%",  "em",   "rem",  "ex", "ch",
                                         "vw", "vh", "vmin", "vmax", "pt", "pc",
-                                        "cm", "mm", "q", "in"};
+                                        "cm", "mm", "q",    "in"};
     const auto parts = splitSpace(trim(value));
     if (parts.empty() || parts.size() > 3)
     {
