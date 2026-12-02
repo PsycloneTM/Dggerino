@@ -290,7 +290,26 @@ std::optional<double> parseNumberAt(string_view s, size_t &pos)
     return value;
 }
 
-/// A bare number ("1.25", "3").
+/// `calc()` (also `min()`, `max()`, `clamp()`) of the given type, resolved:
+/// the number, px or ms. Every value of the stylesheet that is a number, a
+/// length or a time goes through here, so that emotes.css can write
+/// `calc(76px * -15)` wherever it could write `-1140px`.
+std::optional<double> parseCalcOfKind(string_view s, anim::CalcKind kind)
+{
+    s = trimView(s);
+    if (!anim::isCalcExpression(s))
+    {
+        return std::nullopt;
+    }
+    const auto value = anim::evalCalc(s);
+    if (!value || value->kind != kind || !std::isfinite(value->value))
+    {
+        return std::nullopt;
+    }
+    return value->value;
+}
+
+/// A bare number ("1.25", "3"), or a `calc()` that makes one.
 std::optional<double> parseNumber(string_view s)
 {
     s = trimView(s);
@@ -298,12 +317,13 @@ std::optional<double> parseNumber(string_view s)
     auto value = parseNumberAt(s, pos);
     if (!value || pos != s.size())
     {
-        return std::nullopt;
+        return parseCalcOfKind(s, anim::CalcKind::Number);
     }
     return value;
 }
 
-/// `12px`, `-0.5px`, or a bare `0`.
+/// `12px`, `-0.5px`, or a bare `0`, or a `calc()` that makes a length
+/// (`calc(76px * -15)`).
 std::optional<double> parseLengthPx(string_view s)
 {
     s = trimView(s);
@@ -311,7 +331,7 @@ std::optional<double> parseLengthPx(string_view s)
     auto value = parseNumberAt(s, pos);
     if (!value)
     {
-        return std::nullopt;
+        return parseCalcOfKind(s, anim::CalcKind::Length);
     }
     const auto unit = s.substr(pos);
     if (unit == "px" || (unit.empty() && *value == 0.0))
@@ -321,7 +341,7 @@ std::optional<double> parseLengthPx(string_view s)
     return std::nullopt;
 }
 
-/// `1.3s`, `.67s`, `250ms`, in milliseconds.
+/// `1.3s`, `.67s`, `250ms`, in milliseconds, or a `calc()` that makes a time.
 std::optional<double> parseTimeMs(string_view s)
 {
     s = trimView(s);
@@ -329,7 +349,7 @@ std::optional<double> parseTimeMs(string_view s)
     auto value = parseNumberAt(s, pos);
     if (!value)
     {
-        return std::nullopt;
+        return parseCalcOfKind(s, anim::CalcKind::Time);
     }
     const auto unit = s.substr(pos);
     double ms = 0;
@@ -1857,7 +1877,7 @@ std::optional<string> resolveVars(string_view value, const Props &props,
     return resolveVarsBudgeted(value, props, depth, budget);
 }
 
-/// A time, or `calc(<time> / <number>)` / `calc(<time> * <number>)`, in ms.
+/// A time or a `calc()` of times and numbers, in ms (`calc(.035s * 57)`).
 std::optional<double> evalDurationMs(string_view value, const Props &props)
 {
     const auto resolved = resolveVars(value, props);
@@ -1865,48 +1885,9 @@ std::optional<double> evalDurationMs(string_view value, const Props &props)
     {
         return std::nullopt;
     }
-    auto text = trimView(*resolved);
-
-    if (auto plain = parseTimeMs(text))
-    {
-        return plain;
-    }
-
-    if (!startsWith(text, "calc(") || text.back() != ')')
-    {
-        return std::nullopt;
-    }
-    const auto inner = trimView(text.substr(5, text.size() - 6));
-    const auto op = inner.find_first_of("/*");
-    if (op == NPOS)
-    {
-        return std::nullopt;
-    }
-    const auto lhs = parseTimeMs(inner.substr(0, op));
-    const auto rhs = parseNumber(inner.substr(op + 1));
-    if (!lhs || !rhs)
-    {
-        return std::nullopt;
-    }
-    double result = 0;
-    if (inner[op] == '/')
-    {
-        if (*rhs == 0.0)
-        {
-            return std::nullopt;
-        }
-        result = *lhs / *rhs;
-    }
-    else
-    {
-        result = *lhs * *rhs;
-    }
-    // `calc(1e300s * 1e300)` is inf; NaN would get past a `< 1` check
-    if (!std::isfinite(result))
-    {
-        return std::nullopt;
-    }
-    return result;
+    // parseTimeMs() resolves the calc(), and rejects what isn't finite
+    // (`calc(1e300s * 1e300)`; NaN would get past a `< 1` check)
+    return parseTimeMs(trimView(*resolved));
 }
 
 struct Steps {
@@ -2435,6 +2416,71 @@ std::optional<double> keyframePositionX(const std::vector<KeyframeStop> &stops,
     return positionPx(raw, props, frame, sheet);
 }
 
+/// Whether a keyframe stop says anything about the sprite sheet (the
+/// `background-position` that steps through it, or another `background-*`
+/// property). A stop that only moves, turns or tints the emote is not the
+/// sprite path's business, wherever it sits in the animation.
+bool touchesBackground(const KeyframeStop &stop)
+{
+    return std::any_of(stop.decls.begin(), stop.decls.end(),
+                       [](const Decl &decl) {
+                           return startsWith(toLower(decl.name), "background");
+                       });
+}
+
+/// The properties a pose can show (`anim::Prop::Transform` to `Clip`), as
+/// opposed to the sheet (`background-*`), the box (`width`, `margin-left`,
+/// `left`, ...) and what has no effect on a picture (`z-index`).
+bool isPoseProperty(string_view name)
+{
+    const string lower = toLower(name);
+    return lower == "transform" || lower == "translate" || lower == "rotate" ||
+           lower == "scale" || lower == "opacity" || lower == "filter" ||
+           lower == "transform-origin" || lower == "clip-path";
+}
+
+/// How far the box of an animation's keyframe starts left of the emote's own
+/// box: `margin-left` of the stop at `percent`, against the `rest` margin the
+/// emote has by itself. 0 if the stop doesn't say (or says something that
+/// isn't a length): then the box starts where the emote does.
+///
+/// A sprite animation can draw a frame that is wider than the emote and moves
+/// the box to the left to make room (`width: 100px; margin-left: -50px` on a
+/// 46px emote with `margin-left: 4px`: the frame reaches 54px into its own
+/// left, over the emote before it). The emote is only as big as its own box,
+/// so what is shown is the part of the frame that is inside that box: the
+/// frame is cut 54px further right, which is where the emote's resting
+/// `background-position` is (54px more than the animation's first frame).
+double keyframeBoxShift(const std::vector<KeyframeStop> &stops, double percent,
+                        const Props &props, double rest)
+{
+    std::optional<double> margin;
+    for (const auto &stop : stops)
+    {
+        if (stop.percent != percent)
+        {
+            continue;
+        }
+        for (const auto &decl : stop.decls)
+        {
+            if (toLower(decl.name) != "margin-left")
+            {
+                continue;
+            }
+            const auto resolved = resolveVars(decl.value, props);
+            margin = parseLengthPx(resolved ? *resolved : decl.value);
+        }
+    }
+    if (!margin)
+    {
+        return 0.0;
+    }
+    const double shift = rest - *margin;
+    return std::isfinite(shift)
+               ? std::clamp(shift, -MAX_OFFSET_PX, MAX_OFFSET_PX)
+               : 0.0;
+}
+
 namespace anim = dggcss::anim;
 
 static_assert(static_cast<int>(anim::FilterKind::Brightness) ==
@@ -2482,21 +2528,23 @@ SpritePose poseOf(const anim::Computed &state, const anim::Box &box)
 /// shifted inside a box of the same size look the same, since both are cut
 /// off at the box. Used for emotes that slide their picture in (GIGACHAD) or
 /// nudge it (Sippy) with a smooth timing; the sprite code only does `steps()`.
+///
+/// Percentages and keywords are measured against the whole sheet, the way
+/// `background-position` does, and a missing vertical value is `center`.
 std::optional<string> backgroundPositionAsTranslate(string_view value,
                                                     const Props &props,
-                                                    QPoint basePx, QSize frame)
+                                                    QPoint basePx, QSize frame,
+                                                    QSize sheet)
 {
     const auto tokens = splitWhitespace(value);
     if (tokens.empty() || tokens.size() > 2)
     {
         return std::nullopt;
     }
-    // a single value is the horizontal one, the vertical one is `center`
-    const auto x = positionPx(tokens[0], props, frame.width(), frame.width());
-    const auto y =
-        tokens.size() == 2
-            ? positionPx(tokens[1], props, frame.height(), frame.height())
-            : std::optional<double>(0.0);
+    const auto x =
+        positionPx(tokens[0], props, frame.width(), sheet.width());
+    const auto y = positionPx(tokens.size() == 2 ? tokens[1] : "center", props,
+                              frame.height(), sheet.height());
     if (!x || !y)
     {
         return std::nullopt;
@@ -2505,6 +2553,76 @@ std::optional<string> backgroundPositionAsTranslate(string_view value,
     std::snprintf(buffer, sizeof buffer, "%.4gpx %.4gpx", *x + basePx.x(),
                   *y + basePx.y());
     return string(buffer);
+}
+
+/// Whether the `background-position` stops of an animation may be played as a
+/// shift of the picture (backgroundPositionAsTranslate()) when the picture is
+/// one frame of a bigger sheet.
+///
+/// A shifted picture shows nothing of the sheet around it, while the browser's
+/// moving background shows whatever is next to the frame. The two only look
+/// the same if the part that moves into the box is empty, which is not known
+/// here, so the shift is only taken where it can't stand in for other
+/// pictures of the sheet:
+///  - the sheet is drawn at its own size (no `background-size`),
+///  - it is a smooth movement: `steps()` is how a sheet is flipped through,
+///    and that is the sprite path's job (SideEye shows its other picture
+///    for the first part of each play),
+///  - no stop is a whole frame or more away from where the picture rests,
+///    so at most the margin around the pictures comes into view.
+/// Every stop has to qualify, or none is converted (half a slide is worse than
+/// none).
+bool slideStaysInFrame(const std::vector<KeyframeStop> &stops,
+                       const anim::AnimationSpec &spec, const Props &props,
+                       QPoint basePx, const DggEmoteStyle &style,
+                       QSize sheetSize)
+{
+    if (!style.backgroundSize.isEmpty() ||
+        spec.timing.kind == anim::TimingFunction::Kind::Steps)
+    {
+        return false;
+    }
+    bool any = false;
+    for (const auto &stop : stops)
+    {
+        for (const auto &decl : stop.decls)
+        {
+            const auto lower = toLower(decl.name);
+            if (lower == "animation-timing-function")
+            {
+                const auto resolved = resolveVars(decl.value, props);
+                const auto timing = anim::parseTimingFunction(
+                    resolved ? *resolved : decl.value);
+                if (!timing ||
+                    timing->kind == anim::TimingFunction::Kind::Steps)
+                {
+                    return false;
+                }
+            }
+            if (lower != "background-position")
+            {
+                continue;
+            }
+            const auto value = resolveVars(decl.value, props);
+            const auto shifted = backgroundPositionAsTranslate(
+                value ? *value : decl.value, props, basePx, style.frameSize,
+                sheetSize);
+            if (!shifted)
+            {
+                return false;
+            }
+            double dx = 0;
+            double dy = 0;
+            if (std::sscanf(shifted->c_str(), "%lfpx %lfpx", &dx, &dy) != 2 ||
+                std::abs(dx) >= style.frameSize.width() ||
+                std::abs(dy) >= style.frameSize.height())
+            {
+                return false;
+            }
+            any = true;
+        }
+    }
+    return any;
 }
 
 /// Properties that only mean something for the box of a `::before` /
@@ -2822,17 +2940,29 @@ void bakeAnimations(const Props &props, const Keyframes &keyframes,
     std::vector<anim::Animation> animations;
     for (const auto &spec : *specs)
     {
-        if (spec.name.empty() || spec.name == "none" ||
-            (spriteAnimated && spec.name == spriteName))
+        if (spec.name.empty() || spec.name == "none")
         {
             continue;
         }
+        // The animation that steps through the sheet is played by the sprite
+        // path (`background-position`), but its keyframes can move, turn or
+        // tint the emote as well (SICKO shakes while it flips between two
+        // pictures): what is a pose's business is baked from the same
+        // keyframes, and combineWithSprite() puts the two together.
+        const bool ownsSprite = spriteAnimated && spec.name == spriteName;
         const auto found = keyframes.find(spec.name);
         if (found == keyframes.end())
         {
             notes.push_back("animation " + spec.name + ": no @keyframes");
             continue;
         }
+
+        // whether `background-position` stops are played as a shift
+        const bool canShift =
+            !ownsSprite &&
+            (sheetSize == style.frameSize ||
+             slideStaysInFrame(found->second, spec, props, offset, style,
+                               sheetSize));
 
         std::vector<anim::Keyframe> frames;
         // `left` / `top` of the stops (the emote nudges itself: OverRustle's
@@ -2851,6 +2981,10 @@ void bakeAnimations(const Props &props, const Keyframes &keyframes,
             Nudge nudge;
             for (const auto &decl : stop.decls)
             {
+                if (ownsSprite && !isPoseProperty(decl.name))
+                {
+                    continue;  // the sprite path's (or nobody's) business
+                }
                 const auto value = resolveVars(decl.value, props);
                 string text = value ? *value : decl.value;
                 string name = decl.name;
@@ -2887,15 +3021,15 @@ void bakeAnimations(const Props &props, const Keyframes &keyframes,
                     // already a shift of its own
                     nudgeable = false;
                 }
-                if (name == "background-position" &&
-                    sheetSize == style.frameSize)
+                if (name == "background-position" && canShift)
                 {
-                    // (a picture that is the whole image; a frame of a bigger
-                    // sprite sheet can't be moved this way)
+                    // (a picture that is the whole image, or a frame of a
+                    // sheet whose slide stays inside the frame, see
+                    // slideStaysInFrame())
                     // the element's own position is `offset` negated, which
                     // is where a keyframe without one starts from
                     if (const auto shifted = backgroundPositionAsTranslate(
-                            text, props, offset, style.frameSize))
+                            text, props, offset, style.frameSize, sheetSize))
                     {
                         name = "translate";
                         text = *shifted;
@@ -2907,8 +3041,16 @@ void bakeAnimations(const Props &props, const Keyframes &keyframes,
                 }
                 frame.decls.push_back(anim::KeyframeDecl{name, text});
             }
+            if (ownsSprite && frame.decls.empty())
+            {
+                continue;  // a stop that only said where on the sheet to be
+            }
             frames.push_back(std::move(frame));
             nudges.push_back(nudge);
+        }
+        if (ownsSprite && frames.empty())
+        {
+            continue;  // nothing but the sheet is animated: all done already
         }
 
         if (nudged && nudgeable)
@@ -3317,7 +3459,14 @@ DggEmoteStyle computeStyle(const Props &props, const Keyframes &keyframes,
         }
         else if (std::any_of(found->second.begin(), found->second.end(),
                              [](const KeyframeStop &stop) {
-                                 return stop.percent > 0 && stop.percent < 100;
+                                 // (`steps()` cut every property's own
+                                 // stops into steps, so only the stops of
+                                 // `background-position` matter here; a
+                                 // shake in between is for the poses, see
+                                 // bakeAnimations())
+                                 return stop.percent > 0 &&
+                                        stop.percent < 100 &&
+                                        touchesBackground(stop);
                              }))
         {
             notes.push_back("animation " + name + ": keyframes in between");
@@ -3346,17 +3495,33 @@ DggEmoteStyle computeStyle(const Props &props, const Keyframes &keyframes,
             {
                 const int n = steps->count;
                 const double step = (b - a) / n;
+                // a keyframe that moves the box (`margin-left`) shows the
+                // frame from further right; see keyframeBoxShift()
+                const double restMargin = length("margin-left").value_or(0.0);
+                const double shiftA =
+                    keyframeBoxShift(found->second, 0, props, restMargin);
+                const double shiftB =
+                    keyframeBoxShift(found->second, 100, props, restMargin);
                 for (int i = 0; i < n; i++)
                 {
-                    xs.push_back(a + step * (steps->jumpStart ? i + 1 : i));
+                    const int k = steps->jumpStart ? i + 1 : i;
+                    const double shift = shiftA + (shiftB - shiftA) * k / n;
+                    xs.push_back(a + step * k - shift);
+                }
+                if (shiftA != 0.0 || shiftB != 0.0)
+                {
+                    notes.push_back(
+                        "animation " + name +
+                        ": a box wider than the emote is cut to the emote's "
+                        "own box");
                 }
 
                 const auto *direction = get("animation-direction");
-                endX = b;
+                endX = b - shiftB;
                 if (direction != nullptr && *direction == "reverse")
                 {
                     std::reverse(xs.begin(), xs.end());
-                    endX = a;
+                    endX = a - shiftA;
                 }
                 else if (direction != nullptr && *direction != "normal")
                 {

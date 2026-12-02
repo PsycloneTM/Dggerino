@@ -44,6 +44,36 @@ namespace chatterino::dggcss::anim {
 std::optional<double> parseNumberPrefix(std::string_view text,
                                         size_t &consumed);
 
+/// What a `calc()` is made of.
+enum class CalcKind {
+    /// A plain number (`calc(2 * 3)`, or a length divided by a length).
+    Number,
+    /// A length; the value is in px.
+    Length,
+    /// A time; the value is in milliseconds.
+    Time,
+};
+
+struct CalcValue {
+    double value = 0;
+    CalcKind kind = CalcKind::Number;
+};
+
+/// The value of a `calc()`, `min()`, `max()` or `clamp()` expression, as one
+/// whole: `calc(76px * -15)`, `calc(.035s * 57)`, `calc((100px - 4px) / 2)`.
+/// Understood: `+ - * /`, parentheses, nesting, numbers and the units `px`,
+/// `s` and `ms`, with the type rules of CSS (`+` and `-` need operands of one
+/// type, `*` needs a number on one side, `/` on the right or a ratio of two
+/// equal types). Percentages and other units can't be resolved without a
+/// reference and are rejected, as is anything that isn't finite or is too
+/// deeply nested. Variables are not resolved here: `var()` has to be replaced
+/// before. Returns nullopt if `text` isn't (only) such an expression.
+std::optional<CalcValue> evalCalc(std::string_view text);
+
+/// True if `text` looks like a call of one of the functions `evalCalc()`
+/// understands (so that a caller can tell "not a calc" from "a broken calc").
+bool isCalcExpression(std::string_view text);
+
 // ---------------------------------------------------------------------------
 // Values
 // ---------------------------------------------------------------------------

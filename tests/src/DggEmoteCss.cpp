@@ -311,7 +311,7 @@ TEST(DggEmoteCss, ParsesTheFixture)
     EXPECT_EQ(css().stats().unsupportedRules, 0U);
 }
 
-TEST(DggEmoteCss, MhmKeepsFullGifFrameAndItsCssFilter)
+TEST(DggEmoteCss, MhmKeepsFullGifFrameAndItsCssTransformAndFilter)
 {
     const auto style = css().resolve(QStringLiteral("mhm"),
                                      userContext("someone"), QSize(44, 36));
@@ -320,11 +320,20 @@ TEST(DggEmoteCss, MhmKeepsFullGifFrameAndItsCssFilter)
     ASSERT_EQ(style.sprite.offsets.size(), 1U);
     EXPECT_EQ(style.sprite.offsets.front(), QPoint(0, 0));
     EXPECT_FALSE(style.animated());
-    ASSERT_EQ(style.sprite.filters.size(), 1U);
-    EXPECT_EQ(style.sprite.filters.front().kind,
-              SpriteColorFilter::Kind::HueRotate);
-    EXPECT_EQ(style.sprite.filters.front().amount, -30.0);
-    // A filter makes it a processed whole-image animation, not a sprite sheet.
+    // `transform: scale(calc(28/36))` with `transform-origin: bottom` is a
+    // pose of the one frame (the calc() used to make the whole transform be
+    // ignored); the pose carries the hue-rotate filter, too
+    ASSERT_TRUE(style.sprite.hasPoses());
+    ASSERT_EQ(style.sprite.poses.size(), 1U);
+    const auto &pose = style.sprite.poses.front();
+    EXPECT_NEAR(pose.matrix[0], 28.0 / 36.0, 1e-9);
+    EXPECT_NEAR(pose.matrix[3], 28.0 / 36.0, 1e-9);
+    EXPECT_NEAR(pose.matrix[4], 22.0 * (1 - 28.0 / 36.0), 1e-9);
+    EXPECT_NEAR(pose.matrix[5], 36.0 * (1 - 28.0 / 36.0), 1e-9);
+    ASSERT_EQ(pose.filters.size(), 1U);
+    EXPECT_EQ(pose.filters.front().kind, SpriteColorFilter::Kind::HueRotate);
+    EXPECT_EQ(pose.filters.front().amount, -30.0);
+    // Not the plain image any more.
     EXPECT_FALSE(style.isWholeImage(QSize(44, 36)));
 }
 
@@ -1345,4 +1354,578 @@ TEST(DggEmoteCss, ABrokenStringDoesNotSwallowTheRestOfTheStylesheet)
                        "    width: 64px;\n"
                        "}\n"));
     EXPECT_TRUE(sheet.hasEmote(QStringLiteral("Fine")));
+}
+
+// ---------------------------------------------------------------------------
+// calc() and boxes that move, in the shapes DGG's emotes.css uses them
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// The rules of DANKMEMES, YEEHAW (and PARDNER, which changes it), RapThis,
+/// GIGACHAD, FiveHead-like and Nappa-like emotes from DGG's `emotes.css` of
+/// 2026-12-01, cut down to what the tests look at. Unlike FIXTURE_CSS this is
+/// not about one emote each: it is about the *kinds* of CSS that came with the
+/// seasonal changes, so another emote written the same way works the same way.
+const char *const CALC_CSS = R"CSS(
+.emote.DANKMEMES {
+    background-image: url("5fcef037bdbf6.png");
+    height: 30px;
+    width: 4332px;
+}
+@keyframes DANKMEMES-anim {
+  0% { background-position: calc(76px * -15); }
+  100% { background-position: calc(76px * -72); }
+}
+.emote.DANKMEMES {
+  width: 76px;
+  background-position: calc(76px * -15);
+  animation: DANKMEMES-anim calc(.035s * 57) steps(57) 1;
+}
+.emote.YEEHAW {
+    background-image: url("5fceaf53e3d55.png");
+    height: 32px;
+    width: 3800px;
+}
+@keyframes YEEHAW-anim {
+  0% { width: 100px; z-index: 3; background-position: -500px; margin-left: -50px; }
+  100% { width: 100px; z-index: 3; background-position: -4300px; margin-left: -50px; }
+}
+@keyframes YEEHAW-duck {
+  25%, 100% { background-repeat: no-repeat;  background-position: -554px 0px; }
+  55%, 75% { background-position: -554px 25px; }
+}
+.emote.YEEHAW {
+  width: 46px;
+  margin-left: 4px;
+  background-position: -554px 0px;
+  animation: YEEHAW-anim 1.267s steps(38) 1;
+}
+.emote.PARDNER + .emote.YEEHAW {
+  animation: YEEHAW-duck .9s 1, YEEHAW-anim 1.267s steps(38) 1 .9s;
+}
+.emote.YEEHAW:hover {
+  animation: none;
+}
+.emote.RapThis {
+    background-image: url("66937d4109172.png");
+    height: 28px;
+    width: 28px;
+}
+@keyframes GIGARAP-anim {
+  0% { transform: translate(-28px, 0); }
+  100% { transform: translate(0, 0); }
+}
+.emote.GIGACHAD + .emote.RapThis {
+  animation: GIGARAP-anim 1.5s ease-out 1;
+}
+.emote.Wide {
+    background-image: url("wide.png");
+    height: 20px;
+    width: 400px;
+}
+.emote.Wide {
+  width: 40px;
+  background-position: calc(40px * -2);
+  animation: Wide-anim calc(2s / 4) steps(4) infinite;
+}
+@keyframes Wide-anim {
+  from { background-position: calc(40px * -2); }
+  to { background-position: calc(40px * -6); }
+}
+.emote.Nappa {
+    background-image: url("n.png");
+    height: 30px;
+    width: 27px;
+}
+.emote.Nappa {
+    animation: Nappa-anim 750ms 1;
+}
+@keyframes Nappa-anim {
+    0% { transform: translate(0px 0px) scale(0.5); }
+    50% { transform: translate(3px,0px); }
+    100% { transform: translate(0px,0px) scale(1.0); opacity: 1; }
+}
+.emote.Missing {
+    background-image: url("m.png");
+    height: 20px;
+    width: 20px;
+}
+.emote.Missing {
+    animation: NoSuchKeyframes 1s steps(4) 1;
+}
+)CSS";
+
+const DggEmoteCss &calcCss()
+{
+    static const DggEmoteCss parsed =
+        DggEmoteCss::parse(QString::fromUtf8(CALC_CSS));
+    return parsed;
+}
+
+}  // namespace
+
+TEST(DggEmoteCss, CalcInBackgroundPositionAndDuration)
+{
+    // 57 frames of 76px from frame 15 on; the sheet (4332px) has 57 frames, so
+    // the animation goes round it once, which `background-repeat` allows
+    const auto style = calcCss().resolve(
+        QStringLiteral("DANKMEMES"), userContext("someone"), QSize(4332, 30));
+    ASSERT_TRUE(style.valid);
+    // the later `width: 76px` wins over the first rule's `4332px`
+    EXPECT_EQ(style.frameSize, QSize(76, 30));
+    ASSERT_EQ(style.sprite.offsets.size(), 57U);
+    EXPECT_EQ(style.sprite.offsets.front(), QPoint(76 * 15, 0));
+    EXPECT_EQ(style.sprite.offsets[1], QPoint(76 * 16, 0));
+    EXPECT_EQ(style.sprite.offsets.back(), QPoint(76 * 71, 0));
+    EXPECT_EQ(totalMs(style), 1995);  // calc(.035s * 57)
+    EXPECT_EQ(style.sprite.loopCount, 1);
+    EXPECT_EQ(style.sprite.restOffset, QPoint(76 * 15, 0));
+    EXPECT_TRUE(style.sprite.tileX);
+    EXPECT_TRUE(style.notes.isEmpty()) << style.notes.join("; ");
+}
+
+TEST(DggEmoteCss, CalcWorksForAnyEmoteNotJustOne)
+{
+    // the same CSS shape under another name: calc() for the duration (a
+    // division), for both keyframe positions and for the resting position
+    const auto style = calcCss().resolve(
+        QStringLiteral("Wide"), userContext("someone"), QSize(400, 20));
+    ASSERT_TRUE(style.valid);
+    ASSERT_EQ(style.sprite.offsets.size(), 4U);
+    EXPECT_EQ(style.sprite.offsets.front(), QPoint(80, 0));
+    EXPECT_EQ(style.sprite.offsets.back(), QPoint(80 + 3 * 40, 0));
+    EXPECT_EQ(totalMs(style), 500);
+    EXPECT_EQ(style.sprite.loopCount, 0);  // infinite
+    EXPECT_TRUE(style.notes.isEmpty()) << style.notes.join("; ");
+}
+
+TEST(DggEmoteCss, KeyframeBoxWiderThanTheEmoteStartsAtTheRestingPicture)
+{
+    // The box of the frames is 100px wide and 54px further left than the
+    // emote's own 46px box (`margin-left: -50px` against 4px): the 46px that
+    // are inside the emote are the right ones of every 100px frame, which is
+    // where the resting `background-position: -554px` is. The first frame is
+    // the resting picture.
+    const auto style = calcCss().resolve(
+        QStringLiteral("YEEHAW"), userContext("someone"), QSize(3800, 32));
+    ASSERT_TRUE(style.valid);
+    EXPECT_EQ(style.frameSize, QSize(46, 32));
+    ASSERT_EQ(style.sprite.offsets.size(), 38U);
+    EXPECT_EQ(style.sprite.offsets.front(), QPoint(554, 0));
+    EXPECT_EQ(style.sprite.offsets[1], QPoint(654, 0));
+    EXPECT_EQ(style.sprite.offsets.back(), QPoint(554 + 37 * 100, 0));
+    EXPECT_EQ(style.sprite.restOffset, QPoint(554, 0));
+    EXPECT_EQ(totalMs(style), 1267);
+    EXPECT_EQ(style.sprite.loopCount, 1);
+}
+
+TEST(DggEmoteCss, KeyframeBoxShiftNeedsAMarginInTheKeyframes)
+{
+    // without a `margin-left` in the keyframes the box starts where the emote
+    // does, and nothing is shifted
+    const auto css = DggEmoteCss::parse(QStringLiteral(R"CSS(
+.emote.Grow { background-image: url("g.png"); height: 32px; width: 3200px; }
+.emote.Grow { width: 32px; animation: Grow-anim 1s steps(4) 1; }
+@keyframes Grow-anim {
+  0% { width: 64px; background-position: 0px; }
+  100% { width: 64px; background-position: -256px; }
+}
+)CSS"));
+    const auto style = css.resolve(QStringLiteral("Grow"),
+                                   userContext("someone"), QSize(3200, 32));
+    ASSERT_TRUE(style.valid);
+    ASSERT_EQ(style.sprite.offsets.size(), 4U);
+    EXPECT_EQ(style.sprite.offsets.front(), QPoint(0, 0));
+    EXPECT_EQ(style.sprite.offsets.back(), QPoint(192, 0));
+}
+
+TEST(DggEmoteCss, ContextualAnimationStillFollowsTheStylesheet)
+{
+    // RapThis only moves where the stylesheet says it does: behind GIGACHAD.
+    // Nothing in the code decides that.
+    DggEmoteContext after = userContext("someone");
+    after.elements = {QStringLiteral("GIGACHAD"), QStringLiteral("RapThis")};
+    after.elementIndex = 1;
+    const auto moving =
+        calcCss().resolve(QStringLiteral("RapThis"), after, QSize(28, 28));
+    ASSERT_TRUE(moving.valid);
+    EXPECT_TRUE(moving.animated());
+    EXPECT_TRUE(moving.sprite.hasPoses());
+    EXPECT_EQ(totalMs(moving), 1500);
+
+    DggEmoteContext alone = userContext("someone");
+    alone.elements = {QStringLiteral("RapThis")};
+    alone.elementIndex = 0;
+    const auto still =
+        calcCss().resolve(QStringLiteral("RapThis"), alone, QSize(28, 28));
+    ASSERT_TRUE(still.valid);
+    EXPECT_FALSE(still.animated());
+    EXPECT_TRUE(calcCss().dependsOnContext(QStringLiteral("RapThis")));
+}
+
+TEST(DggEmoteCss, InvalidKeyframeValueIsDroppedNotTheAnimation)
+{
+    // `translate(0px 0px)` (no comma) is invalid in a `transform`: a browser
+    // ignores that one declaration and plays the rest
+    const auto style = calcCss().resolve(QStringLiteral("Nappa"),
+                                         userContext("someone"), QSize(27, 30));
+    ASSERT_TRUE(style.valid);
+    EXPECT_TRUE(style.animated());
+    EXPECT_TRUE(style.sprite.hasPoses());
+    EXPECT_EQ(totalMs(style), 750);
+}
+
+TEST(DggEmoteCss, MissingKeyframesLeaveTheRestingEmote)
+{
+    // a name that no @keyframes has: the emote is still there, as a picture
+    const auto style = calcCss().resolve(QStringLiteral("Missing"),
+                                         userContext("someone"), QSize(20, 20));
+    ASSERT_TRUE(style.valid);
+    EXPECT_EQ(style.frameSize, QSize(20, 20));
+    EXPECT_FALSE(style.animated());
+    EXPECT_FALSE(style.notes.isEmpty());
+}
+
+TEST(DggCssAnimation, EvaluatesCalc)
+{
+    using dggcss::anim::CalcKind;
+    using dggcss::anim::evalCalc;
+
+    const auto length = evalCalc("calc(76px * -15)");
+    ASSERT_TRUE(length);
+    EXPECT_EQ(length->kind, CalcKind::Length);
+    EXPECT_EQ(length->value, -1140.0);
+
+    const auto time = evalCalc("calc(.035s * 57)");
+    ASSERT_TRUE(time);
+    EXPECT_EQ(time->kind, CalcKind::Time);
+    EXPECT_NEAR(time->value, 1995.0, 1e-6);
+
+    const auto nested = evalCalc("calc((100px - 4px) / 2 + min(1px, 2px))");
+    ASSERT_TRUE(nested);
+    EXPECT_EQ(nested->value, 49.0);
+
+    const auto ratio = evalCalc("calc(10px / 4px)");
+    ASSERT_TRUE(ratio);
+    EXPECT_EQ(ratio->kind, CalcKind::Number);
+    EXPECT_EQ(ratio->value, 2.5);
+
+    EXPECT_FALSE(evalCalc("calc(1px * 2px)"));        // not a length
+    EXPECT_FALSE(evalCalc("calc(1px + 2s)"));         // different types
+    EXPECT_FALSE(evalCalc("calc(1px / 0)"));          // division by zero
+    EXPECT_FALSE(evalCalc("calc(1e300px * 1e300)"));  // not finite
+    EXPECT_FALSE(evalCalc("calc(50% - 4px)"));        // needs a reference
+    EXPECT_FALSE(evalCalc("calc(1px"));               // not closed
+    EXPECT_FALSE(evalCalc("calc(var(--x))"));         // variables come first
+    EXPECT_FALSE(evalCalc("76px"));                   // not a calc
+}
+
+// ---------------------------------------------------------------------------
+// An animation that steps through the sheet and moves the emote as well
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// SICKO as it was written for the seasonal sheet: two pictures side by side,
+/// one animation (`steps(2)`) that flips between them while its keyframes
+/// shake the emote, and another that tints it.
+const char *const SHAKING_SHEET_CSS = R"CSS(
+.emote.SICKO {
+    background-image: url("s.png");
+    height: 32px;
+    width: 56px;
+}
+.emote.SICKO {
+    width: 28px;
+    height: 32px;
+    animation: SICKO-anim 20 steps(2) 100ms, SICKO-color 2.3s 1;
+    transition: filter 0.2s;
+}
+@keyframes SICKO-anim {
+    0%, 25%, 50%, 75%, 100% {transform: translate(0px, 0px);}
+    12.5% {transform: translate(1.5px, -.5px) rotate(-2deg) scale(1.1);}
+    62.5% {transform: translate(-1.5px, .5px) rotate(2deg) scale(1.1);}
+    37.5% {transform: translate(-.5px, 1.5px) rotate(-2deg) scale(1.1);}
+    87.5% {transform: translate(.5px, -1.5px) rotate(2deg) scale(1.1);}
+    100% {
+        background-position: -56px;
+    }
+}
+@keyframes SICKO-color{
+    0%, 100% {filter: grayscale(0) sepia(0) hue-rotate(0deg);}
+    7%, 85% {filter: grayscale(1) sepia(1) hue-rotate(130deg);}
+}
+)CSS";
+
+/// The same emote as it was before the seasonal sheet: one picture, no
+/// `steps()`, the shake is all there is to the first animation.
+const char *const SHAKING_SINGLE_CSS = R"CSS(
+.emote.SICKO {
+    background-image: url("s.png");
+    height: 32px;
+    width: 28px;
+}
+.emote.SICKO {
+    animation: SICKO-anim 0.1s 20, SICKO-color 2.3s 1;
+    transition: filter 0.2s;
+}
+@keyframes SICKO-anim {
+  0%, 25%, 50%, 75%, 100% {transform: translate(0px, 0px);}
+  12.5% {transform: translate(1.5px, -.5px) rotate(-2deg) scale(1.1);}
+  62.5% {transform: translate(-1.5px, .5px) rotate(2deg) scale(1.1);}
+  37.5% {transform: translate(-.5px, 1.5px) rotate(-2deg) scale(1.1);}
+  87.5% {transform: translate(.5px, -1.5px) rotate(2deg) scale(1.1);}
+}
+@keyframes SICKO-color{
+  0%, 100% {filter: grayscale(0) sepia(0) hue-rotate(0deg);}
+  7%, 85% {filter: grayscale(1) sepia(1) hue-rotate(-45deg);}
+}
+)CSS";
+
+/// A sheet animation with a stop in between that moves the sheet itself.
+const char *const SHEET_STOP_IN_BETWEEN_CSS = R"CSS(
+.emote.Hop {
+    background-image: url("h.png");
+    height: 20px;
+    width: 80px;
+}
+.emote.Hop {
+    width: 20px;
+    animation: Hop-anim 1s steps(4) 1;
+}
+@keyframes Hop-anim {
+  0% { background-position: 0px; }
+  50% { background-position: -40px; }
+  100% { background-position: -80px; }
+}
+)CSS";
+
+}  // namespace
+
+TEST(DggEmoteCss, SheetAnimationAlsoPlaysTheShakeOfItsOwnKeyframes)
+{
+    // `steps(2)` flips the emote between the two pictures of the sheet
+    // (`background-position` of the last stop), and the stops in between only
+    // say how it moves: they must not make the sheet animation give up, and
+    // they are played on top of it, with the tint of the other animation
+    const auto css = DggEmoteCss::parse(QString::fromUtf8(SHAKING_SHEET_CSS));
+    const auto style = css.resolve(QStringLiteral("SICKO"),
+                                   userContext("someone"), QSize(56, 32));
+    ASSERT_TRUE(style.valid);
+    EXPECT_EQ(style.frameSize, QSize(28, 32));
+    EXPECT_TRUE(style.animated());
+    ASSERT_TRUE(style.sprite.hasPoses());
+    EXPECT_EQ(style.sprite.poses.size(), style.sprite.offsets.size());
+    EXPECT_EQ(style.sprite.durationsMs.size(), style.sprite.offsets.size());
+    EXPECT_EQ(totalMs(style), 2300);  // the tint is the longer one
+    EXPECT_EQ(style.sprite.loopCount, 1);
+    EXPECT_EQ(style.sprite.restOffset, QPoint(0, 0));
+
+    bool firstPicture = false;
+    bool secondPicture = false;
+    for (const auto &offset : style.sprite.offsets)
+    {
+        firstPicture = firstPicture || offset == QPoint(0, 0);
+        secondPicture = secondPicture || offset == QPoint(28, 0);
+        EXPECT_TRUE(offset == QPoint(0, 0) || offset == QPoint(28, 0))
+            << offset.x() << "," << offset.y();
+    }
+    EXPECT_TRUE(firstPicture);
+    EXPECT_TRUE(secondPicture);
+
+    // and the poses really do move (a still pose all through would be the
+    // tint alone)
+    bool moves = false;
+    for (const auto &pose : style.sprite.poses)
+    {
+        moves = moves || !pose.isIdentity();
+    }
+    EXPECT_TRUE(moves);
+}
+
+TEST(DggEmoteCss, ShakeAndTintStillWorkWithOnePicture)
+{
+    // The same emote with the stylesheet it had before: the sheet has one
+    // picture and nothing steps through it, so the whole of both animations
+    // is the poses'. Whatever the seasonal sheet does, this has to stay.
+    const auto css = DggEmoteCss::parse(QString::fromUtf8(SHAKING_SINGLE_CSS));
+    const auto style = css.resolve(QStringLiteral("SICKO"),
+                                   userContext("someone"), QSize(28, 32));
+    ASSERT_TRUE(style.valid);
+    EXPECT_EQ(style.frameSize, QSize(28, 32));
+    EXPECT_TRUE(style.animated());
+    ASSERT_TRUE(style.sprite.hasPoses());
+    EXPECT_EQ(totalMs(style), 2300);
+    for (const auto &offset : style.sprite.offsets)
+    {
+        EXPECT_EQ(offset, QPoint(0, 0));
+    }
+}
+
+TEST(DggEmoteCss, SheetOnlyKeyframesGetNoPoses)
+{
+    // What a sheet animation says besides `background-position` (the width
+    // and margin of a box that is made wider, `z-index`) isn't a pose, so an
+    // animation that has nothing else to say is the sprite path's alone, as
+    // it always was
+    struct Sheet {
+        const char *name;
+        QSize size;
+    };
+    for (const auto &[name, size] :
+         {Sheet{"DANKMEMES", QSize(4332, 30)}, Sheet{"YEEHAW", QSize(3800, 32)},
+          Sheet{"Wide", QSize(400, 20)}})
+    {
+        const auto style = calcCss().resolve(QString::fromUtf8(name),
+                                             userContext("someone"), size);
+        ASSERT_TRUE(style.valid) << name;
+        EXPECT_TRUE(style.animated()) << name;
+        EXPECT_FALSE(style.sprite.hasPoses()) << name;
+    }
+}
+
+TEST(DggEmoteCss, SheetStopInBetweenStillIsNoSheetAnimation)
+{
+    // a stop between `from` and `to` that moves the sheet itself can't be
+    // stepped through as one run: the emote stays a picture, as before
+    const auto css =
+        DggEmoteCss::parse(QString::fromUtf8(SHEET_STOP_IN_BETWEEN_CSS));
+    const auto style = css.resolve(QStringLiteral("Hop"),
+                                   userContext("someone"), QSize(80, 20));
+    ASSERT_TRUE(style.valid);
+    EXPECT_EQ(style.frameSize, QSize(20, 20));
+    EXPECT_EQ(style.sprite.offsets.size(), 1U);
+    EXPECT_FALSE(style.animated());
+}
+
+namespace {
+
+// A smooth slide of the background (not `steps()`), and what must not be
+// mistaken for one
+const char *const SLIDE_CSS = R"CSS(
+@keyframes Slider-anim {
+  0% { background-position: -30px 11px; }
+  100% { background-position: 0px; }
+}
+@keyframes Slider-anim1 {
+  0% { background-position: -94px 11px; }
+  100% { background-position: -64px; }
+}
+@keyframes Far-anim {
+  0% { background-position: -40px 0; }
+  100% { background-position: 0px; }
+}
+@keyframes Flip-anim {
+  0% { background-position: 0px; }
+  35% { background-position: -32px; }
+}
+.emote.Slider {
+  background-image: url("s.png");
+  width: 32px; height: 32px;
+  background-position: 0;
+  animation: Slider-anim 1.5s ease-out 1;
+}
+.msg-chat.msg-user .user.flair9 ~ .text .emote.Slider {
+  background-position: -64px;
+  animation: Slider-anim1 1.5s ease-out 1;
+}
+.emote.Far {
+  background-image: url("f.png");
+  width: 32px; height: 32px;
+  background-position: 0;
+  animation: Far-anim 1.5s ease-out 1;
+}
+.emote.Flip {
+  background-image: url("p.png");
+  width: 32px; height: 32px;
+  background-position: 0;
+  animation: Flip-anim 2s steps(1) 3;
+}
+.emote.Zoomed {
+  background-image: url("z.png");
+  width: 32px; height: 32px;
+  background-size: 64px 8px;
+  background-position: 0;
+  animation: Slider-anim 1.5s ease-out 1;
+}
+)CSS";
+
+const DggEmoteCss &slideCss()
+{
+    static const auto parsed = DggEmoteCss::parse(QString::fromUtf8(SLIDE_CSS));
+    return parsed;
+}
+
+}  // namespace
+
+TEST(DggEmoteCss, SmoothSlideIsPlayedWhetherTheSheetHasOnePictureOrMany)
+{
+    // The same rule on a sheet with a single picture and on a bigger sheet
+    // (the seasonal one): a slide in must not depend on the layout of the
+    // sheet
+    for (const QSize sheet : {QSize(32, 32), QSize(288, 32)})
+    {
+        const auto style = slideCss().resolve(QStringLiteral("Slider"),
+                                              userContext("someone"), sheet);
+        ASSERT_TRUE(style.valid) << sheet.width();
+        EXPECT_TRUE(style.animated()) << sheet.width();
+        ASSERT_TRUE(style.sprite.hasPoses()) << sheet.width();
+        EXPECT_EQ(totalMs(style), 1500) << sheet.width();
+        for (const auto &offset : style.sprite.offsets)
+        {
+            EXPECT_EQ(offset, QPoint(0, 0)) << sheet.width();
+        }
+    }
+}
+
+TEST(DggEmoteCss, SmoothSlideKeepsThePictureOfTheFlair)
+{
+    auto tier = userContext("someone");
+    tier.messageClasses.append(QStringLiteral("flair9"));
+    tier.nickColorFlair = QStringLiteral("flair9");
+    const auto style = slideCss().resolve(QStringLiteral("Slider"), tier,
+                                          QSize(288, 32));
+    ASSERT_TRUE(style.valid);
+    ASSERT_TRUE(style.sprite.hasPoses());
+    EXPECT_EQ(totalMs(style), 1500);
+    // the slide is relative to the picture the flair picks, not the first
+    for (const auto &offset : style.sprite.offsets)
+    {
+        EXPECT_EQ(offset, QPoint(64, 0));
+    }
+}
+
+TEST(DggEmoteCss, SheetThatStepsIsNotPlayedAsASlide)
+{
+    // `steps()` flips between pictures of the sheet: a shifted picture can't
+    // show the other one, so the emote stays as it was
+    const auto style = slideCss().resolve(QStringLiteral("Flip"),
+                                          userContext("someone"),
+                                          QSize(64, 32));
+    ASSERT_TRUE(style.valid);
+    EXPECT_FALSE(style.sprite.hasPoses());
+    EXPECT_FALSE(style.animated());
+}
+
+TEST(DggEmoteCss, SlideOfAWholeFrameOrMoreOnASheetIsNotShifted)
+{
+    // 40px is more than the frame: the neighbouring pictures would come into
+    // view, which a shift can't show
+    const auto style = slideCss().resolve(QStringLiteral("Far"),
+                                          userContext("someone"),
+                                          QSize(288, 32));
+    ASSERT_TRUE(style.valid);
+    EXPECT_FALSE(style.sprite.hasPoses());
+    EXPECT_FALSE(style.animated());
+}
+
+TEST(DggEmoteCss, SlideOfAScaledSheetIsNotShifted)
+{
+    // `background-size` stretches the sheet: its pixels aren't the frame's
+    const auto style = slideCss().resolve(QStringLiteral("Zoomed"),
+                                          userContext("someone"),
+                                          QSize(288, 32));
+    ASSERT_TRUE(style.valid);
+    EXPECT_FALSE(style.sprite.hasPoses());
 }

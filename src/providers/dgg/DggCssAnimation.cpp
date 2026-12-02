@@ -124,6 +124,15 @@ std::optional<double> parseNumber(string_view s)
     const auto value = parseNumberPrefix(s, consumed);
     if (!value || consumed != s.size())
     {
+        // `calc(2 * 3)` is a number, too
+        if (isCalcExpression(s))
+        {
+            const auto calc = evalCalc(s);
+            if (calc && calc->kind == CalcKind::Number)
+            {
+                return calc->value;
+            }
+        }
         return std::nullopt;
     }
     return value;
@@ -133,6 +142,26 @@ std::optional<double> parseNumber(string_view s)
 std::optional<std::pair<double, string>> parseDimension(string_view s)
 {
     s = trim(s);
+    if (isCalcExpression(s))
+    {
+        // `calc(76px * -15)`: handed on as the value and its unit (px, ms or
+        // none), which is what the callers look at
+        const auto calc = evalCalc(s);
+        if (!calc)
+        {
+            return std::nullopt;
+        }
+        switch (calc->kind)
+        {
+            case CalcKind::Length:
+                return std::make_pair(calc->value, string("px"));
+            case CalcKind::Time:
+                return std::make_pair(calc->value, string("ms"));
+            case CalcKind::Number:
+                return std::make_pair(calc->value, string());
+        }
+        return std::nullopt;
+    }
     size_t split = s.size();
     while (split > 0)
     {
@@ -1552,6 +1581,31 @@ bool isIgnorableKeyframeProperty(string_view name)
            startsWith(name, "transition");
 }
 
+/// A property whose value was written wrongly, as opposed to one that this
+/// engine can't do. A value that doesn't parse is an invalid declaration,
+/// which CSS ignores, for the transform properties and `opacity`; the 3D
+/// transforms are valid but not supported, and `filter` / `clip-path` may
+/// hold functions that aren't (`blur()`), so those still give the animation
+/// up.
+bool isInvalidNotUnsupported(string_view name, string_view value)
+{
+    if (name != "transform" && name != "translate" && name != "rotate" &&
+        name != "scale" && name != "opacity")
+    {
+        return false;
+    }
+    const string v = lower(value);
+    for (const char *unsupported :
+         {"perspective", "rotatex", "rotatey", "matrix3d", "3d"})
+    {
+        if (v.find(unsupported) != string::npos)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -1658,6 +1712,331 @@ std::optional<double> parseNumberPrefix(string_view text, size_t &consumed)
     }
     consumed = i;
     return value;
+}
+
+// ---------------------------------------------------------------------------
+// calc()
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// A recursive descent parser over one expression. `ok` turns false on the
+/// first thing that isn't understood and everything after that is ignored.
+class CalcParser
+{
+public:
+    explicit CalcParser(string_view text)
+        : text_(text)
+    {
+    }
+
+    std::optional<CalcValue> parseAll()
+    {
+        // the whole text is one function call (`calc(...)`)
+        const auto value = this->parseFactor(0);
+        this->skipSpace();
+        if (!this->ok_ || !value || this->pos_ != this->text_.size())
+        {
+            return std::nullopt;
+        }
+        return value;
+    }
+
+private:
+    static constexpr int MAX_DEPTH = 16;
+
+    string_view text_;
+    size_t pos_ = 0;
+    bool ok_ = true;
+
+    void skipSpace()
+    {
+        while (this->pos_ < this->text_.size() && isSpace(this->text_[pos_]))
+        {
+            this->pos_++;
+        }
+    }
+
+    bool eat(char c)
+    {
+        this->skipSpace();
+        if (this->pos_ < this->text_.size() && this->text_[this->pos_] == c)
+        {
+            this->pos_++;
+            return true;
+        }
+        return false;
+    }
+
+    std::optional<CalcValue> fail()
+    {
+        this->ok_ = false;
+        return std::nullopt;
+    }
+
+    std::optional<CalcValue> finite(CalcValue value)
+    {
+        if (!std::isfinite(value.value))
+        {
+            return this->fail();
+        }
+        return value;
+    }
+
+    std::optional<CalcValue> parseSum(int depth)
+    {
+        auto left = this->parseProduct(depth);
+        while (left && this->ok_)
+        {
+            this->skipSpace();
+            if (this->pos_ >= this->text_.size())
+            {
+                break;
+            }
+            const char op = this->text_[this->pos_];
+            if (op != '+' && op != '-')
+            {
+                break;
+            }
+            this->pos_++;
+            const auto right = this->parseProduct(depth);
+            if (!right || left->kind != right->kind)
+            {
+                return this->fail();
+            }
+            left = this->finite({op == '+' ? left->value + right->value
+                                           : left->value - right->value,
+                                 left->kind});
+        }
+        return left;
+    }
+
+    std::optional<CalcValue> parseProduct(int depth)
+    {
+        auto left = this->parseFactor(depth);
+        while (left && this->ok_)
+        {
+            this->skipSpace();
+            if (this->pos_ >= this->text_.size())
+            {
+                break;
+            }
+            const char op = this->text_[this->pos_];
+            if (op != '*' && op != '/')
+            {
+                break;
+            }
+            this->pos_++;
+            const auto right = this->parseFactor(depth);
+            if (!right)
+            {
+                return this->fail();
+            }
+            if (op == '*')
+            {
+                if (left->kind != CalcKind::Number &&
+                    right->kind != CalcKind::Number)
+                {
+                    return this->fail();  // px * px isn't a length
+                }
+                const auto kind =
+                    left->kind == CalcKind::Number ? right->kind : left->kind;
+                left = this->finite({left->value * right->value, kind});
+            }
+            else
+            {
+                if (right->value == 0.0)
+                {
+                    return this->fail();
+                }
+                if (right->kind == CalcKind::Number)
+                {
+                    left =
+                        this->finite({left->value / right->value, left->kind});
+                }
+                else if (right->kind == left->kind)
+                {
+                    left = this->finite(
+                        {left->value / right->value, CalcKind::Number});
+                }
+                else
+                {
+                    return this->fail();
+                }
+            }
+        }
+        return left;
+    }
+
+    /// The arguments of `min(a, b, ...)` and friends.
+    std::optional<std::vector<CalcValue>> parseArguments(int depth)
+    {
+        std::vector<CalcValue> out;
+        while (true)
+        {
+            const auto value = this->parseSum(depth);
+            if (!value || !this->ok_ ||
+                (!out.empty() && value->kind != out.front().kind))
+            {
+                this->ok_ = false;
+                return std::nullopt;
+            }
+            out.push_back(*value);
+            if (this->eat(','))
+            {
+                continue;
+            }
+            return out;
+        }
+    }
+
+    std::optional<CalcValue> parseFactor(int depth)
+    {
+        if (depth > MAX_DEPTH)
+        {
+            return this->fail();
+        }
+        this->skipSpace();
+        if (this->pos_ >= this->text_.size())
+        {
+            return this->fail();
+        }
+
+        // `(...)`
+        if (this->text_[this->pos_] == '(')
+        {
+            this->pos_++;
+            const auto inner = this->parseSum(depth + 1);
+            if (!inner || !this->eat(')'))
+            {
+                return this->fail();
+            }
+            return inner;
+        }
+
+        // `calc(...)`, `min(...)`, `max(...)`, `clamp(...)`
+        size_t nameEnd = this->pos_;
+        while (
+            nameEnd < this->text_.size() &&
+            (std::isalpha(static_cast<unsigned char>(this->text_[nameEnd])) ||
+             this->text_[nameEnd] == '-'))
+        {
+            nameEnd++;
+        }
+        if (nameEnd > this->pos_ && nameEnd < this->text_.size() &&
+            this->text_[nameEnd] == '(')
+        {
+            const string name =
+                lower(this->text_.substr(this->pos_, nameEnd - this->pos_));
+            this->pos_ = nameEnd + 1;
+            if (name == "calc" || name == "-webkit-calc" || name == "-moz-calc")
+            {
+                const auto inner = this->parseSum(depth + 1);
+                if (!inner || !this->eat(')'))
+                {
+                    return this->fail();
+                }
+                return inner;
+            }
+            if (name == "min" || name == "max" || name == "clamp")
+            {
+                const auto args = this->parseArguments(depth + 1);
+                if (!args || !this->eat(')'))
+                {
+                    return this->fail();
+                }
+                if (name == "clamp")
+                {
+                    if (args->size() != 3)
+                    {
+                        return this->fail();
+                    }
+                    const double lo = (*args)[0].value;
+                    const double hi = (*args)[2].value;
+                    return CalcValue{
+                        std::max(lo, std::min((*args)[1].value, hi)),
+                        (*args)[0].kind};
+                }
+                CalcValue out = args->front();
+                for (const auto &arg : *args)
+                {
+                    out.value = name == "min" ? std::min(out.value, arg.value)
+                                              : std::max(out.value, arg.value);
+                }
+                return out;
+            }
+            return this->fail();  // var(), env(), sin(), ...
+        }
+
+        // a number with its unit
+        size_t consumed = 0;
+        const auto number =
+            parseNumberPrefix(this->text_.substr(this->pos_), consumed);
+        if (!number)
+        {
+            return this->fail();
+        }
+        this->pos_ += consumed;
+        size_t unitEnd = this->pos_;
+        while (
+            unitEnd < this->text_.size() &&
+            (std::isalpha(static_cast<unsigned char>(this->text_[unitEnd])) ||
+             this->text_[unitEnd] == '%'))
+        {
+            unitEnd++;
+        }
+        const string unit =
+            lower(this->text_.substr(this->pos_, unitEnd - this->pos_));
+        this->pos_ = unitEnd;
+
+        if (unit.empty())
+        {
+            return this->finite({*number, CalcKind::Number});
+        }
+        if (unit == "px")
+        {
+            return this->finite({*number, CalcKind::Length});
+        }
+        if (unit == "ms")
+        {
+            return this->finite({*number, CalcKind::Time});
+        }
+        if (unit == "s")
+        {
+            return this->finite({*number * 1000.0, CalcKind::Time});
+        }
+        return this->fail();  // %, em, vw, deg, ...
+    }
+};
+
+}  // namespace
+
+bool isCalcExpression(string_view text)
+{
+    text = trim(text);
+    if (text.size() < 5 || text.back() != ')')
+    {
+        return false;
+    }
+    const auto open = text.find('(');
+    if (open == string_view::npos)
+    {
+        return false;
+    }
+    const string name = lower(text.substr(0, open));
+    return name == "calc" || name == "-webkit-calc" || name == "-moz-calc" ||
+           name == "min" || name == "max" || name == "clamp";
+}
+
+std::optional<CalcValue> evalCalc(string_view text)
+{
+    text = trim(text);
+    // nothing real is this long
+    if (text.size() > 512 || !isCalcExpression(text))
+    {
+        return std::nullopt;
+    }
+    return CalcParser(text).parseAll();
 }
 
 // ---------------------------------------------------------------------------
@@ -2293,6 +2672,14 @@ std::optional<Animation> Animation::build(
             auto parsed = parseDeclaration(name, decl.value);
             if (!parsed)
             {
+                if (isInvalidNotUnsupported(name, decl.value))
+                {
+                    // An invalid value is dropped on its own, as a browser
+                    // does (`translate(0px 0px)` in a `transform` is invalid,
+                    // and the rest of the keyframes still play). What we
+                    // can't animate at all gives the whole animation up.
+                    continue;
+                }
                 problem = "keyframe property " + name + ": " + decl.value;
                 return std::nullopt;
             }
