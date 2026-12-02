@@ -1593,8 +1593,8 @@ bool isIgnorableKeyframeProperty(string_view name)
 bool isInvalidOrigin(string_view value)
 {
     static const char *const UNITS[] = {"px", "%",  "em", "rem", "ex", "ch",
-                                        "vw", "vh", "vmin", "vmax", "pt",
-                                        "pc", "cm", "mm", "q",  "in"};
+                                        "vw", "vh", "vmin", "vmax", "pt", "pc",
+                                        "cm", "mm", "q",  "in"};
     const auto parts = splitSpace(trim(value));
     if (parts.empty() || parts.size() > 3)
     {
