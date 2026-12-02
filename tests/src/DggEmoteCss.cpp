@@ -1926,3 +1926,40 @@ TEST(DggEmoteCss, SlideOfAScaledSheetIsNotShifted)
     ASSERT_TRUE(style.valid);
     EXPECT_FALSE(style.sprite.hasPoses());
 }
+
+namespace {
+
+// `-36x` is no length: a browser drops that one declaration and still plays
+// the animation
+const char *const TYPO_IN_KEYFRAME_CSS = R"CSS(
+@keyframes Swing-anim {
+  0% { transform: rotate(0deg); transform-origin: -36x 32px; }
+  30% { transform: rotate(20deg); transform-origin: -36px 32px; }
+  80% { transform: rotate(-10deg); transform-origin: -36px 32px; }
+  100% { transform: rotate(0deg); transform-origin: -36px 32px; }
+}
+.emote.Swing {
+  background-image: url("w.png");
+  width: 30px; height: 30px;
+  animation: Swing-anim 0.25s 3;
+}
+)CSS";
+
+}  // namespace
+
+TEST(DggEmoteCss, InvalidTransformOriginInAKeyframeOnlyDropsThatDeclaration)
+{
+    const auto css =
+        DggEmoteCss::parse(QString::fromUtf8(TYPO_IN_KEYFRAME_CSS));
+    const auto style = css.resolve(QStringLiteral("Swing"),
+                                   userContext("someone"), QSize(30, 30));
+    ASSERT_TRUE(style.valid);
+    ASSERT_TRUE(style.sprite.hasPoses());
+    EXPECT_EQ(totalMs(style), 750);
+    bool swings = false;
+    for (const auto &pose : style.sprite.poses)
+    {
+        swings = swings || !pose.isIdentity();
+    }
+    EXPECT_TRUE(swings);
+}

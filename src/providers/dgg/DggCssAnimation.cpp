@@ -1587,8 +1587,70 @@ bool isIgnorableKeyframeProperty(string_view name)
 /// transforms are valid but not supported, and `filter` / `clip-path` may
 /// hold functions that aren't (`blur()`), so those still give the animation
 /// up.
+/// A `transform-origin` that isn't CSS at all (`-36x 32px`: `x` is no length
+/// unit), as opposed to one that is but that we can't play (a `z` offset).
+/// A browser drops the declaration, and the rest of the keyframes still play.
+bool isInvalidOrigin(string_view value)
+{
+    static const char *const UNITS[] = {"px", "%",  "em", "rem", "ex", "ch",
+                                        "vw", "vh", "vmin", "vmax", "pt",
+                                        "pc", "cm", "mm", "q",  "in"};
+    const auto parts = splitSpace(trim(value));
+    if (parts.empty() || parts.size() > 3)
+    {
+        return true;
+    }
+    for (const auto &token : parts)
+    {
+        const string t = lower(token);
+        if (t == "left" || t == "right" || t == "top" || t == "bottom" ||
+            t == "center")
+        {
+            continue;
+        }
+        if (t.find('(') != string::npos)
+        {
+            return false;  // calc(), var(), ...: not for us to judge
+        }
+        size_t i = 0;
+        if (i < t.size() && (t[i] == '+' || t[i] == '-'))
+        {
+            i++;
+        }
+        size_t digits = 0;
+        while (i < t.size() && ((t[i] >= '0' && t[i] <= '9') || t[i] == '.'))
+        {
+            digits += t[i] != '.';
+            i++;
+        }
+        const string unit = t.substr(i);
+        if (digits == 0)
+        {
+            return true;  // some other word
+        }
+        if (unit.empty())
+        {
+            if (t.find_first_not_of("+-0.") != string::npos)
+            {
+                return true;  // a number other than 0 needs a unit
+            }
+            continue;
+        }
+        if (std::find(std::begin(UNITS), std::end(UNITS), unit) ==
+            std::end(UNITS))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool isInvalidNotUnsupported(string_view name, string_view value)
 {
+    if (name == "transform-origin")
+    {
+        return isInvalidOrigin(value);
+    }
     if (name != "transform" && name != "translate" && name != "rotate" &&
         name != "scale" && name != "opacity")
     {
