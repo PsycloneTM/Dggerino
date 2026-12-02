@@ -683,9 +683,8 @@ QImage composeFrame(const QImage &frame, const SpriteSheetSpec &spec,
     {
         QPainter painter(&canvas);
         // (a frame cut out of the sheet is the canvas already)
-        painter.drawImage(spec.canvasFromSheet ? QPoint(0, 0)
-                                               : spec.canvasImagePos,
-                          frame);
+        painter.drawImage(
+            spec.canvasFromSheet ? QPoint(0, 0) : spec.canvasImagePos, frame);
     }
     if (hasOverlays)
     {
@@ -1371,8 +1370,8 @@ std::vector<SpriteFrame> sliceSpriteSheet(const QImage &sheet,
             spec.canvasFromSheet
                 ? copyFrame(source, spec.offsets[i] - spec.canvasImagePos,
                             spec.canvasSize, spec.tileX, spec.tileY)
-                : copyFrame(source, spec.offsets[i], spec.frameSize,
-                            spec.tileX, spec.tileY);
+                : copyFrame(source, spec.offsets[i], spec.frameSize, spec.tileX,
+                            spec.tileY);
         if (pad > 0)
         {
             frame = padSpriteFrame(frame, pad);

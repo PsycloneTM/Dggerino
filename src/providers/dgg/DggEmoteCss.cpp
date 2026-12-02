@@ -3574,9 +3574,9 @@ DggEmoteStyle computeStyle(const Props &props, const Keyframes &keyframes,
                             keyframeBoxWidth(found->second, percent, props))
                     {
                         const double shift = percent == 0.0 ? shiftA : shiftB;
-                        overhangRight = std::max(
-                            overhangRight,
-                            *boxW - *width - std::max(0.0, shift));
+                        overhangRight =
+                            std::max(overhangRight,
+                                     *boxW - *width - std::max(0.0, shift));
                     }
                 }
 
@@ -4971,9 +4971,9 @@ DggEmoteStyle DggEmoteCss::resolve(const QString &emote,
         // outside of the emote's box is drawn too, the layout lets it reach
         // over the neighbours
         const auto &o = style.sheetOverhang;
-        style.sprite.canvasSize = QSize(
-            style.frameSize.width() + o.left() + o.right(),
-            style.frameSize.height());
+        style.sprite.canvasSize =
+            QSize(style.frameSize.width() + o.left() + o.right(),
+                  style.frameSize.height());
         style.sprite.canvasImagePos = QPoint(o.left(), 0);
         style.sprite.canvasFromSheet = true;
     }
