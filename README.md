@@ -2,7 +2,7 @@
 Chatterino DGG [![GitHub Actions Build (Windows, Ubuntu, MacOS)](https://github.com/PsycloneTM/dggerino/actions/workflows/build.yml/badge.svg?branch=dgg)](https://github.com/PsycloneTM/dggerino/actions?query=workflow%3ABuild+branch%3Adgg)
 ============
 
-Chatterino DGG is a fork of Chatterino 7 (itself a fork of Chatterino 2). This fork mainly contains features that aren't accepted into Chatterino 2, most notably Destiny.gg chat.
+Chatterino DGG is a fork of Chatterino 7 (itself a fork of Chatterino 2) made by Cyclone in Destiny.gg. This fork mainly contains features that aren't accepted into Chatterino 2, most notably Destiny.gg chat.
 
 ### Features of Chatterino DGG
 
