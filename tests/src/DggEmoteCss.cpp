@@ -1884,8 +1884,8 @@ TEST(DggEmoteCss, SmoothSlideKeepsThePictureOfTheFlair)
     auto tier = userContext("someone");
     tier.messageClasses.append(QStringLiteral("flair9"));
     tier.nickColorFlair = QStringLiteral("flair9");
-    const auto style = slideCss().resolve(QStringLiteral("Slider"), tier,
-                                          QSize(288, 32));
+    const auto style =
+        slideCss().resolve(QStringLiteral("Slider"), tier, QSize(288, 32));
     ASSERT_TRUE(style.valid);
     ASSERT_TRUE(style.sprite.hasPoses());
     EXPECT_EQ(totalMs(style), 1500);
@@ -1900,9 +1900,8 @@ TEST(DggEmoteCss, SheetThatStepsIsNotPlayedAsASlide)
 {
     // `steps()` flips between pictures of the sheet: a shifted picture can't
     // show the other one, so the emote stays as it was
-    const auto style = slideCss().resolve(QStringLiteral("Flip"),
-                                          userContext("someone"),
-                                          QSize(64, 32));
+    const auto style = slideCss().resolve(
+        QStringLiteral("Flip"), userContext("someone"), QSize(64, 32));
     ASSERT_TRUE(style.valid);
     EXPECT_FALSE(style.sprite.hasPoses());
     EXPECT_FALSE(style.animated());
@@ -1912,9 +1911,8 @@ TEST(DggEmoteCss, SlideOfAWholeFrameOrMoreOnASheetIsNotShifted)
 {
     // 40px is more than the frame: the neighbouring pictures would come into
     // view, which a shift can't show
-    const auto style = slideCss().resolve(QStringLiteral("Far"),
-                                          userContext("someone"),
-                                          QSize(288, 32));
+    const auto style = slideCss().resolve(
+        QStringLiteral("Far"), userContext("someone"), QSize(288, 32));
     ASSERT_TRUE(style.valid);
     EXPECT_FALSE(style.sprite.hasPoses());
     EXPECT_FALSE(style.animated());
@@ -1923,9 +1921,8 @@ TEST(DggEmoteCss, SlideOfAWholeFrameOrMoreOnASheetIsNotShifted)
 TEST(DggEmoteCss, SlideOfAScaledSheetIsNotShifted)
 {
     // `background-size` stretches the sheet: its pixels aren't the frame's
-    const auto style = slideCss().resolve(QStringLiteral("Zoomed"),
-                                          userContext("someone"),
-                                          QSize(288, 32));
+    const auto style = slideCss().resolve(
+        QStringLiteral("Zoomed"), userContext("someone"), QSize(288, 32));
     ASSERT_TRUE(style.valid);
     EXPECT_FALSE(style.sprite.hasPoses());
 }

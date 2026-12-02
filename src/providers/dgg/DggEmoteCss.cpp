@@ -2541,8 +2541,7 @@ std::optional<string> backgroundPositionAsTranslate(string_view value,
     {
         return std::nullopt;
     }
-    const auto x =
-        positionPx(tokens[0], props, frame.width(), sheet.width());
+    const auto x = positionPx(tokens[0], props, frame.width(), sheet.width());
     const auto y = positionPx(tokens.size() == 2 ? tokens[1] : "center", props,
                               frame.height(), sheet.height());
     if (!x || !y)
@@ -2959,10 +2958,9 @@ void bakeAnimations(const Props &props, const Keyframes &keyframes,
 
         // whether `background-position` stops are played as a shift
         const bool canShift =
-            !ownsSprite &&
-            (sheetSize == style.frameSize ||
-             slideStaysInFrame(found->second, spec, props, offset, style,
-                               sheetSize));
+            !ownsSprite && (sheetSize == style.frameSize ||
+                            slideStaysInFrame(found->second, spec, props,
+                                              offset, style, sheetSize));
 
         std::vector<anim::Keyframe> frames;
         // `left` / `top` of the stops (the emote nudges itself: OverRustle's
