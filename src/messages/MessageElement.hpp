@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 class QJsonObject;
@@ -457,7 +458,18 @@ public:
     void addToContainer(MessageLayoutContainer &container,
                         const MessageLayoutContext &ctx) override;
 
+    /// The link a click opens: the URL of the link info, or the one set with
+    /// setOpenUrl().
     Link getLink() const override;
+
+    /// Makes a click open `url` instead of the URL the link info is resolved
+    /// from (the hover info is about that one). For a word that stands for a
+    /// page but is not its address, like a `#youtube/<id>` word of DGG chat.
+    LinkElement *setOpenUrl(QString url)
+    {
+        this->openUrl_ = std::move(url);
+        return this;
+    }
 
     [[nodiscard]] LinkInfo *linkInfo()
     {
@@ -482,6 +494,8 @@ private:
     // these are implicitly shared
     QStringList lowercase_;
     QStringList original_;
+    /// What a click opens, if not the URL of `linkInfo_`
+    QString openUrl_;
 };
 
 /**

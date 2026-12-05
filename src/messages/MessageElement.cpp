@@ -1343,6 +1343,10 @@ void LinkElement::addToContainer(MessageLayoutContainer &container,
 
 Link LinkElement::getLink() const
 {
+    if (!this->openUrl_.isEmpty())
+    {
+        return {Link::Url, this->openUrl_};
+    }
     return {Link::Url, this->linkInfo_.url()};
 }
 
@@ -1353,6 +1357,10 @@ QJsonObject LinkElement::toJson() const
     base["link"_L1] = this->linkInfo_.originalUrl();
     base["lowercase"_L1] = QJsonArray::fromStringList(this->lowercase_);
     base["original"_L1] = QJsonArray::fromStringList(this->original_);
+    if (!this->openUrl_.isEmpty())
+    {
+        base["openUrl"_L1] = this->openUrl_;
+    }
 
     return base;
 }
@@ -1369,6 +1377,7 @@ std::unique_ptr<MessageElement> LinkElement::clone() const
         this->linkInfo_.originalUrl(), this->getFlags(), this->color_,
         this->style_);
 
+    elem->openUrl_ = this->openUrl_;
     elem->cloneFrom(*this);
     return elem;
 }

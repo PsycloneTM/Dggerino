@@ -74,6 +74,13 @@ QUrl dggBigscreenUrl(const QString &platform, const QString &id);
 /// Nullopt for anything else.
 std::optional<QUrl> dggHashLinkUrl(const QString &word);
 
+/// The page of the stream a hash word stands for on its own site (the
+/// channel on Twitch, the video on YouTube, ...), which the hover info of the
+/// word is made from like for any link to it. Nullopt where there is none
+/// (the same words `dggHashLinkUrl()` accepts, minus the ones whose page is
+/// not known).
+std::optional<QUrl> dggHashLinkPreviewUrl(const QString &word);
+
 /// The link of the stream on its own site, for the platforms chat-gui makes
 /// embeds of (see its HashLinkConverter). Nullopt for anything else. The id
 /// comes from the server, so it is escaped.

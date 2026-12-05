@@ -17,6 +17,7 @@
 #include "providers/dgg/DggFlairs.hpp"
 #include "providers/dgg/DggMessage.hpp"
 #include "providers/emoji/Emojis.hpp"
+#include "providers/links/LinkResolver.hpp"
 #include "providers/twitch/TwitchBadge.hpp"
 #include "singletons/Settings.hpp"
 #include "util/Variant.hpp"
@@ -180,6 +181,21 @@ void appendPlainWord(DggMessageBuilder &builder, QStringView word,
     // bigscreen, like the embed button chat-gui puts next to it
     if (const auto hashUrl = dggHashLinkUrl(word.toString()))
     {
+        // Hovering it works like hovering a link to the stream itself (its
+        // title, the thumbnail, ...), while a click still goes to the
+        // bigscreen
+        if (const auto previewUrl = dggHashLinkPreviewUrl(word.toString()))
+        {
+            const QString text = word.toString();
+            auto *link = builder.emplace<LinkElement>(
+                LinkElement::Parsed{.lowercase = text, .original = text},
+                previewUrl->toString(QUrl::FullyEncoded),
+                MessageElementFlag::Text, MessageColor::Link, style);
+            link->setOpenUrl(hashUrl->toString(QUrl::FullyEncoded));
+            getApp()->getLinkResolver()->resolve(link->linkInfo());
+            return;
+        }
+
         auto *element = builder.emplace<TextElement>(word.toString(),
                                                      MessageElementFlag::Text,
                                                      MessageColor::Link, style);

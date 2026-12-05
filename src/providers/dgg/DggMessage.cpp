@@ -249,6 +249,39 @@ std::optional<QUrl> dggHashLinkUrl(const QString &word)
     return url;
 }
 
+std::optional<QUrl> dggHashLinkPreviewUrl(const QString &word)
+{
+    if (!dggHashLinkUrl(word))
+    {
+        return std::nullopt;
+    }
+
+    // `#<platform>/<id>`, where the id may carry a query (`?t=42`)
+    const auto slash = word.indexOf(u'/');
+    const QString platform = word.mid(1, slash - 1);
+    QString id = word.mid(slash + 1);
+    if (const auto query = id.indexOf(QRegularExpression(u"[?&]"_s));
+        query >= 0)
+    {
+        id.truncate(query);
+    }
+    if (id.isEmpty())
+    {
+        return std::nullopt;
+    }
+
+    const auto encoded = QString::fromUtf8(QUrl::toPercentEncoding(id));
+    if (platform == u"twitch-clip"_s)
+    {
+        return QUrl(u"https://clips.twitch.tv/"_s + encoded);
+    }
+    if (platform == u"twitch-vod"_s)
+    {
+        return QUrl(u"https://www.twitch.tv/videos/"_s + encoded);
+    }
+    return dggPlatformUrl(platform, id);
+}
+
 std::optional<QUrl> dggPlatformUrl(const QString &platform, const QString &id)
 {
     const auto encoded = QString::fromUtf8(QUrl::toPercentEncoding(id));
