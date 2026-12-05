@@ -13,10 +13,17 @@
 #include "singletons/Settings.hpp"
 #include "singletons/Theme.hpp"
 #include "singletons/WindowManager.hpp"
+#include "util/Clipboard.hpp"
 
+#include <QAction>
+#include <QApplication>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -103,6 +110,10 @@ void MessageView::setMessage(const MessagePtr &message)
     }
 
     this->wrapped_ = false;
+    this->selection_ = Selection();
+    this->pressing_ = false;
+    this->dragging_ = false;
+    this->setFocusPolicy(Qt::NoFocus);
     this->setMouseTracking(false);
     this->unsetCursor();
 
@@ -121,7 +132,12 @@ void MessageView::setWrappedMessage(const MessagePtr &message)
     this->wrapped_ = true;
     this->hasAnimatedElements_ = false;
     this->pressedLink_ = Link();
+    this->selection_ = Selection();
+    this->pressing_ = false;
+    this->dragging_ = false;
     this->setMouseTracking(true);
+    // Focus is only taken once text is selected, so Ctrl+C reaches the view
+    this->setFocusPolicy(Qt::ClickFocus);
 
     this->message_ = message;
     this->createMessageLayout();
@@ -220,7 +236,7 @@ void MessageView::paintEvent(QPaintEvent * /*event*/)
 
     auto ctx = MessagePaintContext{
         .painter = painter,
-        .selection = EMPTY_SELECTION,
+        .selection = this->wrapped_ ? this->selection_ : EMPTY_SELECTION,
         .colorProvider = ColorProvider::instance(),
         .messageColors = this->messageColors_,
         .preferences = this->messagePreferences_,
@@ -275,20 +291,129 @@ Link MessageView::linkAt(const QPoint &pos) const
     return {};
 }
 
+size_t MessageView::selectionIndexAt(const QPoint &pos) const
+{
+    if (this->messageLayout_ == nullptr)
+    {
+        return 0;
+    }
+
+    // Dragging outside of the view still selects up to its edge
+    const QPointF clamped(
+        std::clamp(pos.x(), 0, std::max(0, this->width() - 1)),
+        std::clamp(pos.y(), 0, std::max(0, this->height() - 1)));
+    return this->messageLayout_->getSelectionIndex(clamped);
+}
+
+bool MessageView::hasSelection() const
+{
+    return this->wrapped_ && !this->selection_.isEmpty();
+}
+
+QString MessageView::selectedText() const
+{
+    QString result;
+    if (!this->hasSelection() || this->messageLayout_ == nullptr)
+    {
+        return result;
+    }
+
+    this->messageLayout_->addSelectionText(
+        result, static_cast<uint32_t>(this->selection_.selectionMin.charIndex),
+        static_cast<uint32_t>(this->selection_.selectionMax.charIndex));
+    return result;
+}
+
+QString MessageView::allText() const
+{
+    QString result;
+    if (this->messageLayout_ == nullptr)
+    {
+        return result;
+    }
+
+    this->messageLayout_->addSelectionText(
+        result, 0,
+        static_cast<uint32_t>(this->messageLayout_->getLastCharacterIndex() +
+                              1));
+    return result;
+}
+
+void MessageView::clearSelection()
+{
+    if (this->selection_.isEmpty())
+    {
+        return;
+    }
+    this->selection_ = Selection();
+    this->update();
+}
+
+void MessageView::copyText()
+{
+    const QString text =
+        this->hasSelection() ? this->selectedText() : this->allText();
+    if (!text.isEmpty())
+    {
+        crossPlatformCopy(text);
+    }
+}
+
+void MessageView::showContextMenu(const QPoint &globalPos)
+{
+    // Deleted when it closes; the actions only reach `this` while it exists
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+
+    if (this->hasSelection())
+    {
+        QObject::connect(menu->addAction(QStringLiteral("Copy selection")),
+                         &QAction::triggered, this, [this] {
+                             crossPlatformCopy(this->selectedText());
+                         });
+    }
+    QObject::connect(menu->addAction(QStringLiteral("Copy message")),
+                     &QAction::triggered, this, [this] {
+                         const QString text = this->allText();
+                         if (!text.isEmpty())
+                         {
+                             crossPlatformCopy(text);
+                         }
+                     });
+
+    menu->popup(globalPos);
+}
+
 void MessageView::mousePressEvent(QMouseEvent *event)
 {
-    if (!this->wrapped_ || event->button() != Qt::LeftButton)
+    if (!this->wrapped_)
     {
         BaseWidget::mousePressEvent(event);
         return;
     }
 
-    this->pressedLink_ = this->linkAt(event->position().toPoint());
-    if (!this->pressedLink_.isValid())
+    if (event->button() == Qt::RightButton)
     {
-        // Not ours: the banner's own handling (it ignores it)
-        BaseWidget::mousePressEvent(event);
+        // The menu is ours, the banner has none
+        this->showContextMenu(event->globalPosition().toPoint());
+        return;
     }
+
+    if (event->button() != Qt::LeftButton)
+    {
+        BaseWidget::mousePressEvent(event);
+        return;
+    }
+
+    const QPoint pos = event->position().toPoint();
+    this->pressedLink_ = this->linkAt(pos);
+    this->pressPos_ = pos;
+    this->selectionAnchor_ = this->selectionIndexAt(pos);
+    this->pressing_ = true;
+    this->dragging_ = false;
+
+    // A new press drops the old selection
+    this->clearSelection();
 }
 
 void MessageView::mouseMoveEvent(QMouseEvent *event)
@@ -299,7 +424,31 @@ void MessageView::mouseMoveEvent(QMouseEvent *event)
         return;
     }
 
-    if (this->linkAt(event->position().toPoint()).isValid())
+    const QPoint pos = event->position().toPoint();
+
+    if (this->pressing_ && (event->buttons() & Qt::LeftButton))
+    {
+        if (!this->dragging_ &&
+            (pos - this->pressPos_).manhattanLength() >=
+                QApplication::startDragDistance())
+        {
+            // The mouse moved too far for a click: this selects text
+            this->dragging_ = true;
+            this->pressedLink_ = Link();
+            this->setFocus(Qt::MouseFocusReason);
+        }
+
+        if (this->dragging_)
+        {
+            this->selection_ =
+                Selection(SelectionItem(0, this->selectionAnchor_),
+                          SelectionItem(0, this->selectionIndexAt(pos)));
+            this->update();
+        }
+        return;
+    }
+
+    if (this->linkAt(pos).isValid())
     {
         this->setCursor(Qt::PointingHandCursor);
     }
@@ -317,11 +466,20 @@ void MessageView::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
 
+    const bool wasDragging = this->dragging_;
+    this->pressing_ = false;
+    this->dragging_ = false;
+    if (wasDragging)
+    {
+        // The text is selected, that was no click
+        this->pressedLink_ = Link();
+        return;
+    }
+
     // A click: pressed and released on the same link
     const Link pressed = std::exchange(this->pressedLink_, Link());
     if (!pressed.isValid())
     {
-        BaseWidget::mouseReleaseEvent(event);
         return;
     }
 
@@ -331,6 +489,18 @@ void MessageView::mouseReleaseEvent(QMouseEvent *event)
     {
         this->linkClicked(pressed);
     }
+}
+
+void MessageView::keyPressEvent(QKeyEvent *event)
+{
+    if (this->wrapped_ && event->matches(QKeySequence::Copy) &&
+        this->hasSelection())
+    {
+        crossPlatformCopy(this->selectedText());
+        event->accept();
+        return;
+    }
+    BaseWidget::keyPressEvent(event);
 }
 
 void MessageView::leaveEvent(QEvent *event)

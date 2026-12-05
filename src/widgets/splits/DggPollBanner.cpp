@@ -7,17 +7,20 @@
 #include "providers/dgg/DggMessageBuilder.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/Theme.hpp"
+#include "util/Clipboard.hpp"
 #include "util/IncognitoBrowser.hpp"
 #include "widgets/buttons/LabelButton.hpp"
 #include "widgets/helper/ChannelView.hpp"
 #include "widgets/helper/MessageView.hpp"
 #include "widgets/splits/Split.hpp"
 
+#include <QAction>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
@@ -184,6 +187,15 @@ public:
 protected:
     void mousePressEvent(QMouseEvent *event) override
     {
+        if (event->button() == Qt::RightButton)
+        {
+            // A left click votes, so the text of an option is copied from
+            // the right-click menu
+            this->showCopyMenu(static_cast<int>(event->position().y()),
+                               event->globalPosition().toPoint());
+            return;
+        }
+
         if (event->button() != Qt::LeftButton || !this->optionClicked)
         {
             QWidget::mousePressEvent(event);
@@ -293,6 +305,34 @@ protected:
     }
 
 private:
+    /// The menu of the option row at `y`: copies the text of the option
+    void showCopyMenu(int y, const QPoint &globalPos)
+    {
+        for (size_t i = 0; i < this->rows_.size(); i++)
+        {
+            const auto &row = this->rows_[i];
+            if (y < row.top || y >= row.top + row.height ||
+                i >= static_cast<size_t>(this->poll_.options.size()))
+            {
+                continue;
+            }
+
+            // On one line, the way it is shown
+            QString text = this->poll_.options[static_cast<qsizetype>(i)];
+            text.replace(QChar(u'\n'), QChar(u' '));
+            text.replace(QChar(u'\r'), QChar(u' '));
+
+            auto *menu = new QMenu(this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            QObject::connect(menu->addAction(QStringLiteral("Copy option")),
+                             &QAction::triggered, this, [text] {
+                                 crossPlatformCopy(text);
+                             });
+            menu->popup(globalPos);
+            return;
+        }
+    }
+
     struct Row {
         int top = 0;
         int height = 0;

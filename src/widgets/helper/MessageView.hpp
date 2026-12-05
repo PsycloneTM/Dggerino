@@ -8,6 +8,7 @@
 #include "messages/layouts/MessageLayoutContext.hpp"
 #include "messages/Link.hpp"
 #include "messages/Message.hpp"
+#include "messages/Selection.hpp"
 #include "widgets/BaseWidget.hpp"
 
 #include <QWidget>
@@ -30,7 +31,8 @@ class MessageLayout;
 ///   with everything a chat line has: emotes, emoji, links and names. It
 ///   follows the chat settings (timestamps, emote animation, ...), and
 ///   gets laid out again when an emote has loaded. A click on a link or name
-///   is reported with `linkClicked`.
+///   is reported with `linkClicked`. The text can be selected with the mouse
+///   and copied (Ctrl+C or the right-click menu).
 class MessageView : public BaseWidget
 {
     Q_OBJECT
@@ -74,6 +76,21 @@ public:
     /// timestamp while the channel is live if the user turned that on.
     void setChannel(const ChannelPtr &channel);
 
+    /// Part of the wrapped message is selected
+    bool hasSelection() const;
+
+    /// The text of the selection, empty if nothing is selected
+    QString selectedText() const;
+
+    /// The text of the whole wrapped message, as it would be copied
+    QString allText() const;
+
+    void clearSelection();
+
+    /// Copies the selection to the clipboard, or the whole message if
+    /// nothing is selected.
+    void copyText();
+
 Q_SIGNALS:
     /// A link or name of the wrapped message was clicked.
     void linkClicked(const Link &link);
@@ -89,6 +106,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
     void leaveEvent(QEvent *event) override;
 
 private:
@@ -102,6 +120,13 @@ private:
 
     /// The link under `pos`, an invalid one if there is none
     Link linkAt(const QPoint &pos) const;
+
+    /// The character index (like a selection uses) at `pos`. A position
+    /// outside of the message counts as the nearest edge of it.
+    size_t selectionIndexAt(const QPoint &pos) const;
+
+    /// The right-click menu: copy the selection or the message
+    void showContextMenu(const QPoint &globalPos);
 
     MessagePtr message_;
     std::unique_ptr<MessageLayout> messageLayout_;
@@ -121,6 +146,19 @@ private:
 
     /// The link the mouse was pressed on
     Link pressedLink_;
+
+    /// What is selected (the message is message 0 of the selection)
+    Selection selection_;
+
+    /// The left button is down on the message
+    bool pressing_ = false;
+
+    /// ... and the mouse moved far enough to select text instead of click
+    bool dragging_ = false;
+
+    /// Where the left button went down, and the character index there
+    QPoint pressPos_;
+    size_t selectionAnchor_ = 0;
 
     int width_{};
     std::optional<float> fixedEmoteHeight_;

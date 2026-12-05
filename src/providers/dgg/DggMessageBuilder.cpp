@@ -165,10 +165,13 @@ std::optional<NickWord> asNickWord(QStringView word, const DggChannel *channel)
 
 /// A word that is not a DGG emote and has no emoji in it: a clickable name, a
 /// link or plain text. A name is drawn in the colour of that user's own nick
-/// (their flair colour, or the scrolling rainbow), if the user is known.
+/// (their flair colour, or the scrolling rainbow), if the user is known. With
+/// `plainNames` a name is just a word: no colour and no click (the pinned
+/// message and the poll).
 void appendPlainWord(DggMessageBuilder &builder, QStringView word,
                      bool greentext, const DggChannel *channel,
-                     const DggAssets &assets, FontStyle style)
+                     const DggAssets &assets, FontStyle style,
+                     bool plainNames = false)
 {
     const MessageColor textColor =
         greentext ? MessageColor(GREENTEXT_COLOR) : MessageColor::Text;
@@ -186,7 +189,7 @@ void appendPlainWord(DggMessageBuilder &builder, QStringView word,
     }
 
     // A name that can be clicked: it opens the user card
-    if (!linkparser::parse(word))
+    if (!plainNames && !linkparser::parse(word))
     {
         if (const auto nickWord = asNickWord(word, channel))
         {
@@ -257,7 +260,8 @@ void appendWord(DggMessageBuilder &builder, QStringView word,
                 const DggUser &user, const DggEmoteContext &emoteContext,
                 bool greentext, const DggAssets &assets,
                 const DggChannel *channel,
-                FontStyle style = FontStyle::ChatMedium)
+                FontStyle style = FontStyle::ChatMedium,
+                bool plainNames = false)
 {
     const MessageColor textColor =
         greentext ? MessageColor(GREENTEXT_COLOR) : MessageColor::Text;
@@ -274,7 +278,8 @@ void appendWord(DggMessageBuilder &builder, QStringView word,
     // Twitch and Kick. A link is left whole: emoji inside a URL are part of it.
     if (linkparser::parse(word))
     {
-        appendPlainWord(builder, word, greentext, channel, assets, style);
+        appendPlainWord(builder, word, greentext, channel, assets, style,
+                        plainNames);
         return;
     }
     for (const auto &item : getApp()->getEmotes()->getEmojis()->parse(word))
@@ -286,7 +291,7 @@ void appendWord(DggMessageBuilder &builder, QStringView word,
                        },
                        [&](QStringView text) {
                            appendPlainWord(builder, text, greentext, channel,
-                                           assets, style);
+                                           assets, style, plainNames);
                        },
                    },
                    item);
@@ -517,11 +522,12 @@ QString appendEventWords(DggMessageBuilder &builder, const QString &words,
 
 /// The message that came with an event: emotes, emoji, links and names like
 /// in a chat line. Returns the text that was shown. With `greentext` the text
-/// (and the emotes in it) is drawn like a greentext chat line.
+/// (and the emotes in it) is drawn like a greentext chat line. With
+/// `plainNames` the names in it are plain words (no colour, no click).
 QString appendEventMessageText(DggMessageBuilder &builder, const QString &text,
                                const DggUser &user, const DggAssets &assets,
                                const DggChannel *channel, bool backlog,
-                               bool greentext = false)
+                               bool greentext = false, bool plainNames = false)
 {
     auto emoteContext = assets.emoteContextFor(user, false, backlog);
     emoteContext.greentext = greentext;
@@ -543,7 +549,7 @@ QString appendEventMessageText(DggMessageBuilder &builder, const QString &text,
         emoteContext.elementIndex =
             elements.indexOfWord[static_cast<size_t>(i)];
         appendWord(builder, word, user, emoteContext, greentext, assets,
-                   channel);
+                   channel, FontStyle::ChatMedium, plainNames);
     }
     return shown;
 }
@@ -1678,8 +1684,9 @@ MessagePtrMut DggMessageBuilder::makePinBannerMessage(DggChannel *channel,
         builder->displayName = user.nick;
     }
 
-    const QString text =
-        appendEventMessageText(builder, pin.text, user, assets, channel, false);
+    // Names in the text are plain words: no flair colour, not clickable
+    const QString text = appendEventMessageText(
+        builder, pin.text, user, assets, channel, false, false, true);
     builder->messageText = text;
     builder->searchText = text;
     return builder.release();
@@ -1694,8 +1701,9 @@ MessagePtrMut DggMessageBuilder::makePollTextMessage(DggChannel *channel,
     builder->channelName = channel->getName();
 
     const DggUser nobody{};
-    const QString shown =
-        appendEventMessageText(builder, text, nobody, assets, channel, false);
+    // Names in the text are plain words: no flair colour, not clickable
+    const QString shown = appendEventMessageText(
+        builder, text, nobody, assets, channel, false, false, true);
     builder->messageText = shown;
     builder->searchText = shown;
     return builder.release();
