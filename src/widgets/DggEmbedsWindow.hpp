@@ -52,6 +52,8 @@ private:
         QString data;
         /// Milliseconds since the epoch
         qint64 fetchedAt{};
+        /// The width of the image in `data`, in pixels
+        int width{};
     };
 
     void addShortcuts() override;

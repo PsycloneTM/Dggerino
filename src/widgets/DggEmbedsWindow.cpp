@@ -76,8 +76,9 @@ void openLink(const QUrl &url)
 }
 
 /// The thumbnail as a base64 JPEG, scaled down for a tooltip. Empty if Qt
-/// can't read the image (a `.webp` needs an image plugin).
-QString encodeThumbnail(const QByteArray &data)
+/// can't read the image (a `.webp` needs an image plugin). `width` is the
+/// width of the result in pixels.
+QString encodeThumbnail(const QByteArray &data, int &width)
 {
     QImage image;
     if (!image.loadFromData(data) || image.isNull())
@@ -89,6 +90,7 @@ QString encodeThumbnail(const QByteArray &data)
     {
         image = image.scaledToWidth(THUMBNAIL_WIDTH, Qt::SmoothTransformation);
     }
+    width = image.width();
 
     QByteArray out;
     QBuffer buffer(&out);
@@ -446,9 +448,11 @@ void DggEmbedsWindow::loadThumbnail(const QString &url)
         .caller(this)
         .followRedirects(true)
         .onSuccess([this, url](const auto &result) {
-            this->thumbnails_.insert(url,
-                                     {encodeThumbnail(result.getData()),
-                                      QDateTime::currentMSecsSinceEpoch()});
+            int width = 0;
+            auto data = encodeThumbnail(result.getData(), width);
+            this->thumbnails_.insert(
+                url,
+                {std::move(data), QDateTime::currentMSecsSinceEpoch(), width});
             this->applyThumbnail(url);
         })
         .onError([this, url](const auto & /*result*/) {
@@ -485,9 +489,11 @@ void DggEmbedsWindow::updateTooltip(int row)
         embed.displayName.isEmpty() ? embed.id : embed.displayName;
 
     QString html;
+    int imageWidth = 0;
     if (const auto thumbnail = this->thumbnails_.constFind(embed.previewUrl);
         thumbnail != this->thumbnails_.constEnd() && !thumbnail->data.isEmpty())
     {
+        imageWidth = thumbnail->width;
         html += u"<img src=\"data:image/jpg;base64,"_s + thumbnail->data +
                 u"\"><br>"_s;
     }
@@ -495,6 +501,15 @@ void DggEmbedsWindow::updateTooltip(int row)
     if (!embed.title.isEmpty())
     {
         html += u"<br>"_s + embed.title.toHtmlEscaped();
+    }
+
+    if (imageWidth > 0)
+    {
+        // The text wraps at the width of the thumbnail, not wider. A table
+        // is what a tooltip's rich text takes a width from.
+        html = u"<table width=\"%1\" cellspacing=\"0\" cellpadding=\"0\">"
+               u"<tr><td>"_s.arg(imageWidth) +
+               html + u"</td></tr></table>"_s;
     }
 
     for (int column = 0; column < int(Column::Count); ++column)
