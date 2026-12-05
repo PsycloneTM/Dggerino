@@ -1685,8 +1685,8 @@ MessagePtrMut DggMessageBuilder::makePinBannerMessage(DggChannel *channel,
     }
 
     // Names in the text are plain words: no flair colour, not clickable
-    const QString text = appendEventMessageText(
-        builder, pin.text, user, assets, channel, false, false, true);
+    const QString text = appendEventMessageText(builder, pin.text, user, assets,
+                                                channel, false, false, true);
     builder->messageText = text;
     builder->searchText = text;
     return builder.release();
@@ -1702,8 +1702,8 @@ MessagePtrMut DggMessageBuilder::makePollTextMessage(DggChannel *channel,
 
     const DggUser nobody{};
     // Names in the text are plain words: no flair colour, not clickable
-    const QString shown = appendEventMessageText(
-        builder, text, nobody, assets, channel, false, false, true);
+    const QString shown = appendEventMessageText(builder, text, nobody, assets,
+                                                 channel, false, false, true);
     builder->messageText = shown;
     builder->searchText = shown;
     return builder.release();

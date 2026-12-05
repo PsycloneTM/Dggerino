@@ -428,9 +428,8 @@ void MessageView::mouseMoveEvent(QMouseEvent *event)
 
     if (this->pressing_ && (event->buttons() & Qt::LeftButton))
     {
-        if (!this->dragging_ &&
-            (pos - this->pressPos_).manhattanLength() >=
-                QApplication::startDragDistance())
+        if (!this->dragging_ && (pos - this->pressPos_).manhattanLength() >=
+                                    QApplication::startDragDistance())
         {
             // The mouse moved too far for a click: this selects text
             this->dragging_ = true;
