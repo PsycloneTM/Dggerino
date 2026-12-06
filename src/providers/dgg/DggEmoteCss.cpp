@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <regex>
@@ -4065,6 +4066,12 @@ SpriteOverlay overlayOf(const Props &props, const anim::Computed &state,
 
 /// A box that certainly shows nothing: transparent, empty, or parked above
 /// the emote (NoTears' banana waits at `top: -34px`).
+///
+/// "Parked" is judged on where the box really is: its size is an upper bound
+/// (text that has a `width` wraps onto as many lines as it needs) and its
+/// `transform` / `translate` moves it. PepeHands' snow sits at `top: -42px`
+/// and is a few lines tall, and its animation carries it down across the
+/// emote: judging it by `top` and one line of text threw it away.
 bool overlayHidden(const SpriteOverlay &o, const anim::Box &box)
 {
     if (o.opacity <= 0)
@@ -4077,9 +4084,48 @@ bool overlayHidden(const SpriteOverlay &o, const anim::Box &box)
     }
     if (o.top && !o.bottom && o.shadows.empty())
     {
-        const double height = o.height.value_or(
-            o.lineHeightPx > 0 ? o.lineHeightPx : o.fontPx * 1.3);
-        if (*o.top + height <= 0 || *o.top >= box.height)
+        const double lineH =
+            o.lineHeightPx > 0 ? o.lineHeightPx : o.fontPx * 1.3;
+        const double glyphW = std::max(1.0, o.fontPx + o.letterSpacingPx);
+        const double glyphs = static_cast<double>(o.text.toUcs4().size());
+
+        // an upper bound of the size of the box
+        double w = o.width.value_or(glyphs * glyphW);
+        double h = lineH;
+        if (o.height)
+        {
+            h = *o.height;
+        }
+        else if (o.width && glyphs > 1)
+        {
+            const double perLine = std::max(1.0, std::floor(*o.width / glyphW));
+            // (twice as many lines as the glyphs need, for the room that
+            // wrapping at spaces wastes)
+            const double lines =
+                std::min(glyphs, 2.0 * std::ceil(glyphs / perLine));
+            h = std::max(1.0, lines) * lineH;
+        }
+        w = std::max(w, 0.0);
+        h = std::max(h, 0.0);
+
+        // where its corners end up, from the top of the box
+        const auto &m = o.matrix;
+        const double originX = o.originXPercent ? o.originX * w / 100.0
+                                                : o.originX;
+        const double originY = o.originYPercent ? o.originY * h / 100.0
+                                                : o.originY;
+        double minY = std::numeric_limits<double>::infinity();
+        double maxY = -std::numeric_limits<double>::infinity();
+        for (const auto &[cx, cy] :
+             {std::pair{0.0, 0.0}, std::pair{w, 0.0}, std::pair{0.0, h},
+              std::pair{w, h}})
+        {
+            const double y = *o.top + originY + m[1] * (cx - originX) +
+                             m[3] * (cy - originY) + m[5];
+            minY = std::min(minY, y);
+            maxY = std::max(maxY, y);
+        }
+        if (maxY <= 0 || minY >= box.height)
         {
             return true;
         }
