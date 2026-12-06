@@ -4110,15 +4110,14 @@ bool overlayHidden(const SpriteOverlay &o, const anim::Box &box)
 
         // where its corners end up, from the top of the box
         const auto &m = o.matrix;
-        const double originX = o.originXPercent ? o.originX * w / 100.0
-                                                : o.originX;
-        const double originY = o.originYPercent ? o.originY * h / 100.0
-                                                : o.originY;
+        const double originX =
+            o.originXPercent ? o.originX * w / 100.0 : o.originX;
+        const double originY =
+            o.originYPercent ? o.originY * h / 100.0 : o.originY;
         double minY = std::numeric_limits<double>::infinity();
         double maxY = -std::numeric_limits<double>::infinity();
-        for (const auto &[cx, cy] :
-             {std::pair{0.0, 0.0}, std::pair{w, 0.0}, std::pair{0.0, h},
-              std::pair{w, h}})
+        for (const auto &[cx, cy] : {std::pair{0.0, 0.0}, std::pair{w, 0.0},
+                                     std::pair{0.0, h}, std::pair{w, h}})
         {
             const double y = *o.top + originY + m[1] * (cx - originX) +
                              m[3] * (cy - originY) + m[5];
