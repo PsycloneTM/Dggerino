@@ -1,4 +1,4 @@
-![dggerinoLogo](https://github.com/user-attachments/assets/50cef73f-25db-4e33-b782-9ebe92530472)
+![dggerinoLogo](https://github.com/user-attachments/assets/4c9a0c7a-bb00-47f0-9239-432e5f7d519a)
 Chatterino DGG [![GitHub Actions Build (Windows, Ubuntu, MacOS)](https://github.com/PsycloneTM/dggerino/actions/workflows/build.yml/badge.svg?branch=dgg)](https://github.com/PsycloneTM/dggerino/actions?query=workflow%3ABuild+branch%3Adgg)
 ============
 
