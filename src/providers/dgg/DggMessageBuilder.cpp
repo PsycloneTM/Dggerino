@@ -254,7 +254,11 @@ void appendPlainWord(DggMessageBuilder &builder, QStringView word,
         }
     }
 
-    if (!greentext && style == FontStyle::ChatMedium)
+    // addWordFromUserMessage() turns an `@name` into a MentionElement (bold,
+    // coloured and clickable), so with `plainNames` such a word is emitted as
+    // plain text below instead
+    if (!greentext && style == FontStyle::ChatMedium &&
+        !(plainNames && word.startsWith(u'@')))
     {
         builder.addWordFromUserMessage(word);
         return;
