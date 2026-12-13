@@ -88,7 +88,8 @@ std::optional<QUrl> dggPlatformUrl(const QString &platform, const QString &id);
 
 /// The address to give Streamlink for a stream: its page on its own site, as
 /// dggPlatformUrl(), but nullopt where that is no stream Streamlink can play
-/// (Rumble's is an embed address; the bigscreen page isn't one either).
+/// (Rumble's is an embed address, Linkers' is not known to work, and the
+/// bigscreen page isn't one either).
 std::optional<QUrl> dggStreamlinkUrl(const QString &platform,
                                      const QString &id);
 

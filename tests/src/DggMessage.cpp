@@ -799,6 +799,8 @@ TEST(DggMessage, StreamlinkUrlIsTheStreamPageExceptWhereItCantPlayIt)
               QUrl("https://www.youtube.com/watch?v=axV3C-IjQuo"));
     // an embed address, not a stream
     EXPECT_FALSE(dggStreamlinkUrl("rumble", "v1abc").has_value());
+    // opens in the browser only
+    EXPECT_FALSE(dggStreamlinkUrl("linkers", "123").has_value());
     EXPECT_FALSE(dggStreamlinkUrl("facebook", "x").has_value());
 }
 
@@ -815,6 +817,20 @@ TEST(DggMessage, HashWordsOpenTheBigscreen)
 
     EXPECT_TRUE(dggHashLinkUrl(u"#kick-vod/a/b"_s).has_value());
     EXPECT_TRUE(dggHashLinkUrl(u"#twitch-clip/abc"_s).has_value());
+
+    const auto linkers = dggHashLinkUrl(u"#linkers/12345"_s);
+    ASSERT_TRUE(linkers.has_value());
+    EXPECT_EQ(linkers->path(), u"/bigscreen"_s);
+    EXPECT_EQ(linkers->fragment(), u"linkers/12345"_s);
+}
+
+TEST(DggMessage, LinkersHaveAPageOnTheirOwnSite)
+{
+    EXPECT_EQ(dggPlatformUrl("linkers", "12345"),
+              QUrl("https://linkers.ooo/user/12345"));
+    EXPECT_EQ(dggHashLinkPreviewUrl(u"#linkers/12345"_s),
+              QUrl("https://linkers.ooo/user/12345"));
+    EXPECT_EQ(dggPlatformName("linkers"), QString("Linkers"));
 }
 
 TEST(DggMessage, OtherWordsAreNotHashLinks)

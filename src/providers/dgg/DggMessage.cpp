@@ -238,7 +238,7 @@ std::optional<QUrl> dggHashLinkUrl(const QString &word)
     // to the server, but the characters are kept to the ones those forms use.
     static const QRegularExpression hashLink(QStringLiteral(
         R"(^#(?:twitch-clip|twitch-vod|twitch|youtube|rumble|angelthump|)"
-        R"(kick-vod|kick)/[A-Za-z0-9_\-/?=&.]+$)"));
+        R"(linkers|kick-vod|kick)/[A-Za-z0-9_\-/?=&.]+$)"));
     if (!hashLink.match(word).hasMatch())
     {
         return std::nullopt;
@@ -306,12 +306,19 @@ std::optional<QUrl> dggPlatformUrl(const QString &platform, const QString &id)
     {
         return QUrl(u"https://rumble.com/embed/"_s + encoded + u'/');
     }
+    if (platform == u"linkers"_s)
+    {
+        // chat-gui only accepts `https://linkers.ooo/user/<n>` as a link
+        return QUrl(u"https://linkers.ooo/user/"_s + encoded);
+    }
     return std::nullopt;
 }
 
 std::optional<QUrl> dggStreamlinkUrl(const QString &platform, const QString &id)
 {
-    if (platform == u"rumble"_s)
+    // Rumble's is an embed address, and Streamlink has no plugin that plays
+    // a Linkers page
+    if (platform == u"rumble"_s || platform == u"linkers"_s)
     {
         return std::nullopt;
     }
