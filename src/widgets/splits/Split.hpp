@@ -26,6 +26,7 @@ class SplitOverlay;
 class PinnedMessageWidget;
 class DggPinnedBanner;
 class DggPollBanner;
+class KickPredictionWidget;
 class SelectChannelDialog;
 class OverlayWindow;
 
@@ -60,6 +61,7 @@ public:
     ChannelView &getChannelView();
     SplitInput &getInput();
     [[nodiscard]] PinnedMessageWidget *getPinnedBanner() const;
+    [[nodiscard]] KickPredictionWidget *getPredictionBanner() const;
 
     /// The banner for the message pinned in destiny.gg chat (not shown for
     /// other channels).
@@ -183,6 +185,7 @@ private:
     PinnedMessageWidget *const pinnedBanner_;
     DggPinnedBanner *const dggPinnedBanner_;
     DggPollBanner *const dggPollBanner_;
+    KickPredictionWidget *const predictionBanner_;
     ChannelView *const view_;
     SplitInput *const input_;
     SplitOverlay *const overlay_;
@@ -225,6 +228,7 @@ public Q_SLOTS:
     void openSubPage();
     void reconnect();
     void togglePinnedBanner();
+    void togglePredictionBanner();
 };
 
 }  // namespace chatterino

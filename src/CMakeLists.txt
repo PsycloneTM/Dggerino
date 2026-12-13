@@ -330,6 +330,8 @@ set(SOURCE_FILES
         controllers/plugins/api/Menu.hpp
         controllers/plugins/api/Message.cpp
         controllers/plugins/api/Message.hpp
+        controllers/plugins/api/TwitchAccountRef.cpp
+        controllers/plugins/api/TwitchAccountRef.hpp
         controllers/plugins/api/WebSocket.cpp
         controllers/plugins/api/WebSocket.hpp
         controllers/plugins/api/WindowManager.cpp
@@ -522,6 +524,8 @@ set(SOURCE_FILES
         providers/kick/KickLiveUpdates.hpp
         providers/kick/KickMessageBuilder.cpp
         providers/kick/KickMessageBuilder.hpp
+        providers/kick/KickPrediction.cpp
+        providers/kick/KickPrediction.hpp
 
         providers/kick/ws/KickCentrifugoManager.cpp
         providers/kick/ws/KickPusherManager.cpp
@@ -729,6 +733,9 @@ set(SOURCE_FILES
         util/MultiChannel.hpp
         util/OnceFlag.cpp
         util/OnceFlag.hpp
+        util/QMagicEnum.hpp
+        util/QMagicEnumQJsonValue.hpp
+        util/QMagicEnumTagged.hpp
         util/RapidjsonHelpers.cpp
         util/RapidjsonHelpers.hpp
         util/RapidJsonSerializeQSize.hpp
@@ -1044,6 +1051,8 @@ set(SOURCE_FILES
         widgets/splits/SplitOverlay.hpp
         widgets/splits/PinnedMessageWidget.cpp
         widgets/splits/PinnedMessageWidget.hpp
+        widgets/splits/KickPredictionWidget.cpp
+        widgets/splits/KickPredictionWidget.hpp
         )
 
 if (APPLE)
