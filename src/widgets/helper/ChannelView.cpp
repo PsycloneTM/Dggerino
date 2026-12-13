@@ -2998,6 +2998,15 @@ void ChannelView::handleMouseClick(QMouseEvent *event,
                                 return;
                             }
 
+                            // destiny.gg has no `@` or "nick, message" style:
+                            // insert just the bare username
+                            const auto splitChannel = split->getChannel();
+                            if (splitChannel && splitChannel->isDggChannel())
+                            {
+                                insertText(link.value + " ");
+                                break;
+                            }
+
                             // Insert @username into split input
                             const bool commaMention =
                                 getSettings()->mentionUsersWithComma;
