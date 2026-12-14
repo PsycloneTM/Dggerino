@@ -725,8 +725,8 @@ void DggChatServer::sendChatMessage(DggChannel &chan, const QString &rawText)
     {
         const auto link = splitFirstWord(embed.captured(1)).first;
         const auto converted = dggConvertToHashLink(link);
-        const auto url = converted.ok() ? dggHashLinkUrl(converted.hashLink)
-                                        : std::nullopt;
+        const auto url =
+            converted.ok() ? dggHashLinkUrl(converted.hashLink) : std::nullopt;
         if (url)
         {
             openDggPage(*url);

@@ -843,10 +843,10 @@ TEST(DggMessage, LinksBecomeHashLinks)
         {"https://www.twitch.tv/trainwreckstv/clip/"
          "ObeseFrigidBibimbapTBTacoLeft?filter=clips&range=all&sort=time",
          "#twitch-clip/ObeseFrigidBibimbapTBTacoLeft"},
-        {"https://clips.twitch.tv/SingleHilariousRamenPunchTrees-NR0pJT1Lec5Q9E8p",
+        {"https://clips.twitch.tv/"
+         "SingleHilariousRamenPunchTrees-NR0pJT1Lec5Q9E8p",
          "#twitch-clip/SingleHilariousRamenPunchTrees-NR0pJT1Lec5Q9E8p"},
-        {"https://www.youtube.com/watch?v=tZ_gn0E87Qo",
-         "#youtube/tZ_gn0E87Qo"},
+        {"https://www.youtube.com/watch?v=tZ_gn0E87Qo", "#youtube/tZ_gn0E87Qo"},
         {"https://youtu.be/dPmLveKE_wY", "#youtube/dPmLveKE_wY"},
         {"https://www.youtube.com/watch?v=tZ_gn0E87Qo&t=5",
          "#youtube/tZ_gn0E87Qo?t=5"},

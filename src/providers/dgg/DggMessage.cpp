@@ -267,10 +267,9 @@ DggHashLinkConversion dggConvertToHashLink(const QString &link)
     static const QRegularExpression hasScheme(
         QStringLiteral(R"(^https?://)"),
         QRegularExpression::CaseInsensitiveOption);
-    const QUrl url(hasScheme.match(trimmed).hasMatch()
-                       ? trimmed
-                       : u"https://"_s + trimmed,
-                   QUrl::StrictMode);
+    const QUrl url(
+        hasScheme.match(trimmed).hasMatch() ? trimmed : u"https://"_s + trimmed,
+        QUrl::StrictMode);
     if (!url.isValid() || url.host().isEmpty())
     {
         return fail(invalid);
@@ -351,9 +350,8 @@ DggHashLinkConversion dggConvertToHashLink(const QString &link)
             {
                 return ok(u"#rumble/"_s + m.captured(1));
             }
-            return fail(
-                u"Rumble links have to be embed links - "
-                u"https://rumble.com/embed/<id>"_s);
+            return fail(u"Rumble links have to be embed links - "
+                        u"https://rumble.com/embed/<id>"_s);
         }
 
         if (host == u"angelthump.com")
@@ -369,9 +367,8 @@ DggHashLinkConversion dggConvertToHashLink(const QString &link)
             {
                 return ok(u"#linkers/"_s + m.captured(1));
             }
-            return fail(
-                u"Linkers links have to be user links - "
-                u"https://linkers.ooo/user/<n>"_s);
+            return fail(u"Linkers links have to be user links - "
+                        u"https://linkers.ooo/user/<n>"_s);
         }
 
         if (host == u"kick.com" || host == u"www.kick.com")
