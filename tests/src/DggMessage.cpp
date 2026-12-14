@@ -833,6 +833,79 @@ TEST(DggMessage, LinkersHaveAPageOnTheirOwnSite)
     EXPECT_EQ(dggPlatformName("linkers"), QString("Linkers"));
 }
 
+TEST(DggMessage, LinksBecomeHashLinks)
+{
+    // chat-gui's own cases for its HashLinkConverter
+    const std::vector<std::pair<QString, QString>> cases{
+        {"twitch.tv/xqc", "#twitch/xqc"},
+        {"www.twitch.tv/videos/174256129?filter=archives&sort=views",
+         "#twitch-vod/174256129"},
+        {"https://www.twitch.tv/trainwreckstv/clip/"
+         "ObeseFrigidBibimbapTBTacoLeft?filter=clips&range=all&sort=time",
+         "#twitch-clip/ObeseFrigidBibimbapTBTacoLeft"},
+        {"https://clips.twitch.tv/SingleHilariousRamenPunchTrees-NR0pJT1Lec5Q9E8p",
+         "#twitch-clip/SingleHilariousRamenPunchTrees-NR0pJT1Lec5Q9E8p"},
+        {"https://www.youtube.com/watch?v=tZ_gn0E87Qo",
+         "#youtube/tZ_gn0E87Qo"},
+        {"https://youtu.be/dPmLveKE_wY", "#youtube/dPmLveKE_wY"},
+        {"https://www.youtube.com/watch?v=tZ_gn0E87Qo&t=5",
+         "#youtube/tZ_gn0E87Qo?t=5"},
+        {"https://youtu.be/dPmLveKE_wY?t=5", "#youtube/dPmLveKE_wY?t=5"},
+        {"https://www.youtube.com/live/EHs-_2ddcUQ?feature=share",
+         "#youtube/EHs-_2ddcUQ"},
+        {"https://www.youtube.com/live/XstSLjhzKX8?t=11447",
+         "#youtube/XstSLjhzKX8?t=11447"},
+        {"https://youtube.com/shorts/Bg1JpTqc0iA?si=7pzY1RnY2fEe9A8_",
+         "#youtube/Bg1JpTqc0iA"},
+        {"https://www.youtube.com/embed/Akala8bkIu8?t=5",
+         "#youtube/Akala8bkIu8?t=5"},
+        {"https://rumble.com/embed/v26pcdc/?pub=4", "#rumble/v26pcdc"},
+        {"https://angelthump.com/harkonnen1", "#angelthump/harkonnen1"},
+        {"https://linkers.ooo/user/destiny", "#linkers/destiny"},
+        {"https://kick.com/destiny", "#kick/destiny"},
+        {"https://kick.com/destiny/videos/e0829d59-8b57-4266-8f29-003543e339f3",
+         "#kick-vod/destiny/e0829d59-8b57-4266-8f29-003543e339f3"},
+        // the scheme and the case of the host don't matter
+        {"HTTPS://Twitch.TV/xqc", "#twitch/xqc"},
+    };
+
+    for (const auto &[link, expected] : cases)
+    {
+        const auto converted = dggConvertToHashLink(link);
+        EXPECT_TRUE(converted.ok()) << link << ": " << converted.error;
+        EXPECT_EQ(converted.hashLink, expected) << link;
+        // chat makes a link of every word it gives
+        EXPECT_TRUE(dggHashLinkUrl(converted.hashLink).has_value()) << link;
+    }
+}
+
+TEST(DggMessage, LinksThatAreNoEmbedsAreRefused)
+{
+    const std::vector<std::pair<QString, QString>> cases{
+        {"witch.tv/xqc", "Invalid link"},
+        {"https://rumble.com/v29b9py-mirror-2023-02-13.html",
+         "Rumble links have to be embed links - https://rumble.com/embed/<id>"},
+        {"https://linkers.ooo/streaming/channels/destiny",
+         "Linkers links have to be user links - "
+         "https://linkers.ooo/user/<n>"},
+        {"https://www.youtube.com/tZ_gn0E87Qo",
+         "Invalid Youtube link - Missing video id"},
+        {"https://kick.com/destiny?clip=clip_01H96SPCHRV0E2X8Y670CGXTS4",
+         "Invalid link"},
+        {"", "Missing argument"},
+        // chat-gui would make `#twitch/` of it, which is no link
+        {"twitch.tv", "Invalid link"},
+        {"file:///etc/passwd", "Invalid link"},
+    };
+
+    for (const auto &[link, error] : cases)
+    {
+        const auto converted = dggConvertToHashLink(link);
+        EXPECT_FALSE(converted.ok()) << link;
+        EXPECT_EQ(converted.error, error) << link;
+    }
+}
+
 TEST(DggMessage, OtherWordsAreNotHashLinks)
 {
     // no platform, no id, an unknown platform, or no hash

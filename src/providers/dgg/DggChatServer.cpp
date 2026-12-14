@@ -19,9 +19,11 @@
 #include "providers/dgg/DggStream.hpp"
 #include "providers/dgg/DggWebSocket.hpp"
 #include "singletons/Settings.hpp"
+#include "util/IncognitoBrowser.hpp"
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -32,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <tuple>
+#include <utility>
 
 namespace chatterino {
 
@@ -52,6 +55,36 @@ void sayDggError(DggChannel &chan, const char *code)
     chan.addSystemMessage(
         dggErrorText(QJsonObject{{"description"_L1, QLatin1String(code)}}));
 }
+
+/// Opens a page of the site in the browser the way a click on a link does
+void openDggPage(const QUrl &url)
+{
+    if (getSettings()->openLinksIncognito && supportsIncognitoLinks())
+    {
+        openLinkIncognito(url.toString(QUrl::FullyEncoded));
+    }
+    else
+    {
+        QDesktopServices::openUrl(url);
+    }
+}
+
+/// The first word of a command's arguments and what follows it
+std::pair<QString, QString> splitFirstWord(const QString &args)
+{
+    const auto trimmed = args.trimmed();
+    static const QRegularExpression whitespace(QStringLiteral(R"(\s)"));
+    const auto space = trimmed.indexOf(whitespace);
+    if (space < 0)
+    {
+        return {trimmed, QString()};
+    }
+    return {trimmed.left(space), trimmed.mid(space + 1).trimmed()};
+}
+
+const QString EMBED_LINKS =
+    u"(Valid links: Twitch streams, VODs, clips, Youtube, Rumble, Kick "
+    u"streams, AngelThump streams, Linkers streams)"_s;
 
 /// The two site endpoints below only take a nick and answer without logging
 /// in (chat-gui calls them for guests too), so they are asked anonymously: the
@@ -679,6 +712,58 @@ void DggChatServer::sendChatMessage(DggChannel &chan, const QString &rawText)
         {
             sayDggError(chan, "notconnected");
         }
+        return;
+    }
+
+    // `/embed <link>` (`/e`): chat-gui puts the link on the bigscreen. Here
+    // that is the bigscreen page of the site, in the browser.
+    static const QRegularExpression embedCommand(
+        QStringLiteral(R"(^/(?:embed|e)(?:\s+(.*))?$)"),
+        QRegularExpression::CaseInsensitiveOption |
+            QRegularExpression::DotMatchesEverythingOption);
+    if (const auto embed = embedCommand.match(text); embed.hasMatch())
+    {
+        const auto link = splitFirstWord(embed.captured(1)).first;
+        const auto converted = dggConvertToHashLink(link);
+        const auto url = converted.ok() ? dggHashLinkUrl(converted.hashLink)
+                                        : std::nullopt;
+        if (url)
+        {
+            openDggPage(*url);
+            return;
+        }
+
+        chan.addSystemMessage(converted.error);
+        chan.addSystemMessage(
+            u"Usage: /embed <link> OR /e <link> - opens it on the bigscreen "
+            u"in your browser %1"_s.arg(EMBED_LINKS));
+        return;
+    }
+
+    // `/postembed <link> [message]` (`/pe`): says the link as the `#` word
+    // that chat makes an embed of, with the message after it
+    static const QRegularExpression postEmbedCommand(
+        QStringLiteral(R"(^/(?:postembed|pe)(?:\s+(.*))?$)"),
+        QRegularExpression::CaseInsensitiveOption |
+            QRegularExpression::DotMatchesEverythingOption);
+    if (const auto post = postEmbedCommand.match(text); post.hasMatch())
+    {
+        const auto [link, message] = splitFirstWord(post.captured(1));
+        const auto converted = dggConvertToHashLink(link);
+        if (!converted.ok())
+        {
+            chan.addSystemMessage(link.isEmpty() ? u"Nothing embedded"_s
+                                                 : converted.error);
+            chan.addSystemMessage(
+                u"Usage: /postembed <link> [<message>] (Alias: /pe) %1"_s.arg(
+                    EMBED_LINKS));
+            return;
+        }
+
+        // the same checks as for any message (its length, the connection)
+        this->sendChatMessage(chan, message.isEmpty()
+                                        ? converted.hashLink
+                                        : converted.hashLink + u' ' + message);
         return;
     }
 

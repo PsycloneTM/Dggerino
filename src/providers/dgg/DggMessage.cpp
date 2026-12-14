@@ -249,6 +249,160 @@ std::optional<QUrl> dggHashLinkUrl(const QString &word)
     return url;
 }
 
+DggHashLinkConversion dggConvertToHashLink(const QString &link)
+{
+    // The texts are chat-gui's
+    const auto fail = [](const QString &error) {
+        return DggHashLinkConversion{.hashLink = {}, .error = error};
+    };
+    const auto invalid = u"Invalid link"_s;
+
+    const auto trimmed = link.trimmed();
+    if (trimmed.isEmpty())
+    {
+        return fail(u"Missing argument"_s);
+    }
+
+    // a link without a scheme is read as https, like chat-gui does
+    static const QRegularExpression hasScheme(
+        QStringLiteral(R"(^https?://)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QUrl url(hasScheme.match(trimmed).hasMatch()
+                       ? trimmed
+                       : u"https://"_s + trimmed,
+                   QUrl::StrictMode);
+    if (!url.isValid() || url.host().isEmpty())
+    {
+        return fail(invalid);
+    }
+
+    const auto host = url.host().toLower();
+    // chat-gui's `pathname.slice(1)`: what follows the first slash
+    const auto pathname = [&] {
+        const auto path = url.path(QUrl::FullyEncoded);
+        return path.startsWith(u'/') ? path.mid(1) : path;
+    }();
+    const QUrlQuery query(url);
+
+    // The rest of the work is the same shape as chat-gui's switch: each host
+    // gives a word, or an error
+    const auto word = [&]() -> DggHashLinkConversion {
+        const auto ok = [](const QString &hashLink) {
+            return DggHashLinkConversion{.hashLink = hashLink, .error = {}};
+        };
+
+        if (host == u"twitch.tv" || host == u"www.twitch.tv")
+        {
+            static const QRegularExpression clip(
+                QStringLiteral(R"(^[^/]+/clip/([A-Za-z0-9\-_]*)$)"));
+            static const QRegularExpression vod(
+                QStringLiteral(R"(^videos/(\d+)$)"));
+            if (const auto m = clip.match(pathname); m.hasMatch())
+            {
+                return ok(u"#twitch-clip/"_s + m.captured(1));
+            }
+            if (const auto m = vod.match(pathname); m.hasMatch())
+            {
+                return ok(u"#twitch-vod/"_s + m.captured(1));
+            }
+            return ok(u"#twitch/"_s + pathname);
+        }
+        if (host == u"clips.twitch.tv")
+        {
+            return ok(u"#twitch-clip/"_s + pathname);
+        }
+
+        const auto timestamp = query.queryItemValue(u"t"_s);
+        const auto withTimestamp = [&](const QString &videoId) {
+            return timestamp.isEmpty()
+                       ? u"#youtube/"_s + videoId
+                       : u"#youtube/"_s + videoId + u"?t="_s + timestamp;
+        };
+
+        if (host == u"youtube.com" || host == u"www.youtube.com")
+        {
+            static const QRegularExpression embedded(QStringLiteral(
+                R"(^(?:shorts|live|embed)/([A-Za-z0-9\-_]{11})$)"));
+            QString videoId;
+            if (query.hasQueryItem(u"v"_s))
+            {
+                videoId = query.queryItemValue(u"v"_s);
+            }
+            else if (const auto m = embedded.match(pathname); m.hasMatch())
+            {
+                videoId = m.captured(1);
+            }
+            if (videoId.isEmpty())
+            {
+                return fail(u"Invalid Youtube link - Missing video id"_s);
+            }
+            return ok(withTimestamp(videoId));
+        }
+        if (host == u"youtu.be" || host == u"www.youtu.be")
+        {
+            return ok(withTimestamp(pathname));
+        }
+
+        if (host == u"rumble.com" || host == u"www.rumble.com")
+        {
+            static const QRegularExpression embed(
+                QStringLiteral(R"(^embed/([a-z0-9]+)/?$)"));
+            if (const auto m = embed.match(pathname); m.hasMatch())
+            {
+                return ok(u"#rumble/"_s + m.captured(1));
+            }
+            return fail(
+                u"Rumble links have to be embed links - "
+                u"https://rumble.com/embed/<id>"_s);
+        }
+
+        if (host == u"angelthump.com")
+        {
+            return ok(u"#angelthump/"_s + pathname);
+        }
+
+        if (host == u"linkers.ooo" || host == u"www.linkers.ooo")
+        {
+            static const QRegularExpression user(
+                QStringLiteral(R"(^user/(\w+)/?$)"));
+            if (const auto m = user.match(pathname); m.hasMatch())
+            {
+                return ok(u"#linkers/"_s + m.captured(1));
+            }
+            return fail(
+                u"Linkers links have to be user links - "
+                u"https://linkers.ooo/user/<n>"_s);
+        }
+
+        if (host == u"kick.com" || host == u"www.kick.com")
+        {
+            if (query.hasQueryItem(u"clip"_s))
+            {
+                return fail(invalid);
+            }
+            static const QRegularExpression vod(QStringLiteral(
+                R"(^([\w-]+)/videos/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-)"
+                R"([a-f0-9]{4}-[a-f0-9]{12})$)"));
+            if (const auto m = vod.match(pathname); m.hasMatch())
+            {
+                return ok(u"#kick-vod/"_s + m.captured(1) + u'/' +
+                          m.captured(2));
+            }
+            return ok(u"#kick/"_s + pathname);
+        }
+
+        return fail(invalid);
+    }();
+
+    // A word chat would not make a link of (`twitch.tv` alone gives
+    // `#twitch/`, or a path with odd characters) is no embed
+    if (word.ok() && !dggHashLinkUrl(word.hashLink))
+    {
+        return fail(invalid);
+    }
+    return word;
+}
+
 std::optional<QUrl> dggHashLinkPreviewUrl(const QString &word)
 {
     if (!dggHashLinkUrl(word))

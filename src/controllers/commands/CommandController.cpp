@@ -285,7 +285,9 @@ bool isDggOwnCommand(const QString &name)
         QStringLiteral("/unignore"), QStringLiteral("/unignoreall"),
         QStringLiteral("/mentions"), QStringLiteral("/m"),
         QStringLiteral("/die"),      QStringLiteral("/suicide"),
-        QStringLiteral("/bitly"),
+        QStringLiteral("/bitly"),    QStringLiteral("/embed"),
+        QStringLiteral("/e"),        QStringLiteral("/postembed"),
+        QStringLiteral("/pe"),
     };
     return names.contains(name, Qt::CaseInsensitive);
 }

@@ -74,6 +74,26 @@ QUrl dggBigscreenUrl(const QString &platform, const QString &id);
 /// Nullopt for anything else.
 std::optional<QUrl> dggHashLinkUrl(const QString &word);
 
+/// What dggConvertToHashLink() made of a link: the `#<platform>/<id>` word, or
+/// the reason there is none.
+struct DggHashLinkConversion {
+    /// Empty when the link could not be converted
+    QString hashLink;
+    /// Shown to the user when `hashLink` is empty
+    QString error;
+
+    bool ok() const
+    {
+        return !this->hashLink.isEmpty();
+    }
+};
+
+/// chat-gui's HashLinkConverter, for `/embed` and `/postembed`: a link to a
+/// Twitch stream, VOD or clip, a YouTube video, a Rumble embed, an AngelThump
+/// or Linkers stream or a Kick stream or VOD, as the word chat makes an embed
+/// of. The scheme may be left out. The word is one dggHashLinkUrl() accepts.
+DggHashLinkConversion dggConvertToHashLink(const QString &link);
+
 /// The page of the stream a hash word stands for on its own site (the
 /// channel on Twitch, the video on YouTube, ...), which the hover info of the
 /// word is made from like for any link to it. Nullopt where there is none
